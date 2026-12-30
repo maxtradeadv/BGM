@@ -1,8 +1,13 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barrier } from './mission.js';
-import { atPerumnasRoundabout, closestLoop, directionPose, drivableSurface, junctionById, network, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
+import { arterialFrontageClearance, arterialSpacing, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, junctionById, network, outsideArterial, perumnasJunction, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
 import { addAtmosphere, wetReflection } from './atmosphere.js';
+import { buildArterialMedian, buildSundaneseGate } from './arterial.js';
+import { buildPerumnasBoulevard } from './boulevard.js';
+import { buildNovotelRoundabout } from './novotel.js';
+import { buildTrafficVehicle } from './road-vehicles.js';
 import { addPerumnasPedestrians } from './pedestrians.js';
 import { plantVerges } from './vegetation.js';
 
@@ -122,6 +127,8 @@ function instanceScenery(group) {
   for (const meshes of batches.values()) {
     if (meshes.length<3) continue;
     const batch=new T.InstancedMesh(meshes[0].geometry,meshes[0].material,meshes.length);
+    batch.castShadow=meshes.some(mesh=>mesh.castShadow);
+    batch.customDepthMaterial=meshes[0].customDepthMaterial;
     meshes.forEach((mesh,i)=>{
       batch.setMatrixAt(i,mesh.matrixWorld);
       mesh.removeFromParent();
@@ -296,6 +303,14 @@ function perumnasApronGeometry() {
   return geometry;
 }
 
+function perumnasJunctionGeometry() {
+  const shape=new T.Shape(perumnasJunction.outline.map(([x,z])=>new T.Vector2(x,-z)));
+  const geometry=new T.ShapeGeometry(shape);
+  const uv=geometry.getAttribute('uv');
+  for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/4,uv.getY(i)/4);
+  return geometry;
+}
+
 function roadsideFrame(parent, p) {
   const frame = new T.Group();
   frame.position.set(p.x,p.y,p.z);
@@ -307,7 +322,7 @@ function roadsideFrame(parent, p) {
 function checkpointSign(parent, text, road, closeToExit = false) {
   const s = closeToExit ? road.length-19 : 16;
   const p = roadPose(road,s,road.width/2+1.0);
-  const frame = roadsideFrame(parent,p);
+  const frame = roadsideFrame(parent,outsideArterial(p,1.1));
   const label = sign(frame,text,0,0,8,'#2c5347');
   label.rotation.y = -Math.PI/2;
 }
@@ -315,12 +330,16 @@ function checkpointSign(parent, text, road, closeToExit = false) {
 function buildBuildings(structure, night, road, random) {
   for (let s=18; s<road.length-16; s+=road.district === 'town' ? 8.8 : 29) {
     const p = roadPose(road,s);
-    const side = Math.floor(s/8.8)%2 ? -1 : 1;
-    const lot = roadPose(road,s,side*(road.district==='town' ? 11 : 22));
-    if (atPerumnasRoundabout(lot,72) || drivableSurface(lot,5.8)) continue;
-    const frame = roadsideFrame(structure,p);
+    const side = road.arterial || Math.floor(s/8.8)%2 ? -1 : 1;
+    const frontage=road.arterial?arterialFrontageClearance(p.z):0;
+    const lot = roadPose(road,s,side*((road.district==='town' ? (road.arterial?12.8:11) : 22)+frontage));
+    const clearance=road.district==='town'?4.25:10.5;
+    if (atPerumnasRoundabout(lot,72) || atPerumnasJunction(lot,47) || atPerumnasBoulevard(lot,3) ||
+      inArterialReserve(lot,clearance) || drivableSurface(lot,road.arterial?clearance:5.8)) continue;
+    const anchor=road.arterial && road.district==='town'?roadPose(road,s,side*(2.5+frontage)):p;
+    const frame = roadsideFrame(structure,anchor);
     if (road.district === 'town') {
-      shop(frame,roadsideFrame(night,p),0,side,Math.floor(s/8.8),random,true);
+      shop(frame,roadsideFrame(night,anchor),0,side,Math.floor(s/8.8),random,true);
       continue;
     }
     box(frame,0xa6aeab,0,3.3,side*23,23,6.6,18);
@@ -341,9 +360,9 @@ function buildTrees(structure, wind, random) {
     if (road.closed || road.oneWay && !road.annotated) continue;
     const spacing = road.district === 'town' || road.district === 'industrial' ? 29 : 13;
     for (let s=19; s<road.length-15; s+=spacing) {
-      const side = random()>.46 ? -1 : 1;
+      const side = road.arterial || random()>.46 ? -1 : 1;
       const p = roadPose(road,s,side*(road.width/2+2.9+random()*8));
-      if (atPerumnasRoundabout(p,55) || drivableSurface(p,2.6)) continue;
+      if (atPerumnasRoundabout(p,55) || atPerumnasJunction(p,39) || atPerumnasBoulevard(p) || drivableSurface(p,2.6)) continue;
       const base = p.y*.26-.12, h = 4.2+random()*5.6;
       const fork = new T.Vector3(p.x,base+h*.52,p.z);
       beam(structure,0x5a513d,new T.Vector3(p.x,base,p.z),fork,h*.062);
@@ -513,7 +532,7 @@ function lowerSign(parent, kind, forward, lateral, height=1.4) {
 
 function buildDirectionalSigns(structure) {
   for (const sign of roadsideDirections) {
-    const p=directionPose(sign);
+    const p=outsideArterial(directionPose(sign),1.35);
     const frame=roadsideFrame(structure,p);
     for (const [i,rows] of sign.boards.entries()) {
       const panel=directionPanel(rows);
@@ -583,7 +602,7 @@ function buildTunnel(structure, deck, rock, hillside) {
   const clearance=tunnelClearance, top=tunnelWallHeight;
   deck.side=rock.side=T.DoubleSide;
   for (const side of [-1,1]) {
-    const edge=side*(road.width/2+.38);
+    const edge=side*(road.width/2+.38)+(side>0?arterialSpacing:0);
     structure.add(edgeWall(road,tunnelWallStart,entry,edge,top,rock));
     structure.add(edgeWall(road,entry,exit,edge,top,deck));
     structure.add(edgeWall(road,exit,wallEnd,edge,top,rock));
@@ -605,11 +624,12 @@ function buildTunnel(structure, deck, rock, hillside) {
     lawn.side=T.DoubleSide;
     structure.add(new T.Mesh(geometry,lawn));
   }
-  const slab=ribbon(structure,road,entry,exit,road.width+2.3,deck,0,clearance);
+  const slabWidth=road.width+arterialSpacing+2.3;
+  const slab=ribbon(structure,road,entry,exit,slabWidth,deck,arterialSpacing*.5,clearance);
   slab.castShadow=true;
   for (const s of [entry,exit]) {
     const frame=roadsideFrame(structure,roadPose(road,s));
-    box(frame,0x817d70,0,clearance+.28,0,.73,.65,road.width+2.5);
+    box(frame,0x817d70,0,clearance+.28,arterialSpacing*.5,.73,.65,slabWidth+.2);
   }
   const crossing=roadsideFrame(structure,roadPose(road,(entry+exit)/2));
   box(crossing,0x4e5351,0,clearance+.36,0,11.8,.16,64);
@@ -641,26 +661,11 @@ function palm(parent, p, size) {
   parent.add(fronds);
 }
 
-function landmarkLetters(text,width) {
-  const canvas=document.createElement('canvas');
-  canvas.width=768; canvas.height=128;
-  const ctx=canvas.getContext('2d');
-  ctx.textAlign='center';
-  ctx.font='bold 100px sans-serif';
-  ctx.lineWidth=4;
-  ctx.strokeStyle='#315a25';
-  ctx.strokeText(text,384,97,741);
-  ctx.fillStyle='#63a446';
-  ctx.fillText(text,384,97,741);
-  const map=new T.CanvasTexture(canvas);
-  map.colorSpace=T.SRGBColorSpace;
-  return new T.Mesh(new T.PlaneGeometry(width,width/6),new T.MeshBasicMaterial({map,alphaTest:.45}));
-}
-
 function cornerIsland(parent, first, second) {
   const vertices=[],indices=[];
   for (let station=8;station<=55;station+=3) {
     const a=roadPose(first,station),b=roadPose(second,station);
+    if(inArterialReserve(a,1.2) || inArterialReserve(b,1.2)) continue;
     const d=Math.hypot(b.x-a.x,b.z-a.z);
     const wa=first.width/2+.36,wb=second.width/2+.36;
     if (d<=wa+wb+.32) continue;
@@ -680,58 +685,7 @@ function cornerIsland(parent, first, second) {
 }
 
 function buildPhotoLandmarks(structure) {
-  // Jl. Raya Perumnas faces the row of palms and letters across the T.
-  const t=roadPose(roadById.lebak,0);
-  const across=roadsideFrame(structure,{...t,x:t.x-Math.cos(t.yaw)*23,z:t.z-Math.sin(t.yaw)*23});
-  const letters=landmarkLetters('LEBAK SARI',12);
-  letters.position.set(0,1.18,-2.8);
-  letters.rotation.y=Math.PI/2;
-  across.add(letters);
-  box(across,0x55603e,0,.34,-2.8,1.3,.68,13.5);
-  box(across,0xe0dccb,-7,3.1,-11,10,6.2,21);
-  const roof=box(across,0x60584c,-7,6.33,-11,11,.55,22);
-  roof.rotation.z=.10;
-  for (let i=-4;i<=4;i++) box(across,0x6b7370,-1.94,3.8,-11+i*2.0,.12,1.33,1.08);
-  for (let i=-2;i<=2;i++) {
-    const p=roadPose(roadById.north,18+i*7,11.4);
-    palm(structure,p,7.5+(i%2)*.6);
-  }
-
-  const mainRoad=roadById.north;
-  let wireFrom=null;
-  for (const s of [-22,11,49,88,125]) {
-    const p=roadPose(mainRoad,s,-11.35);
-    const crown=new T.Vector3(p.x,8.1,p.z);
-    box(structure,0x787875,p.x,4.21,p.z,.18,8.42,.19);
-    if (wireFrom) {
-      for (const drop of [0,.34,.69]) {
-        const a=wireFrom.clone().add(new T.Vector3(0,-drop,0));
-        const b=crown.clone().add(new T.Vector3(0,-drop,0));
-        const mid=a.clone().lerp(b,.5).add(new T.Vector3(0,-.54,0));
-        beam(structure,0x3f4542,a,mid,.026);
-        beam(structure,0x3f4542,mid,b,.026);
-      }
-    }
-    wireFrom=crown;
-  }
-  const square=roadsideFrame(structure,roadPose(roadById.lebak,54,-10.2));
-  const community=sign(square,'LEBAK SARI',0,0,5.1,'#bfab79');
-  community.rotation.y=Math.PI/2;
-  community.position.y=2.6;
-
-  // Open rectangular monument on the Novotel roundabout island.
-  const n=junctionById['novotel-n'].point,s=junctionById['novotel-s'].point;
-  const monument=roadsideFrame(structure,{x:(n.x+s.x)/2-1.0,z:(n.z+s.z)/2,y:.25,yaw:Math.PI/2});
-  box(monument,0xb1a99a,0,.45,0,5.15,.9,7.55);
-  for (const side of [-1,1]) {
-    box(monument,0xd5c7ad,0,8.9,side*2.42,2.45,16.1,1.12);
-    box(monument,0x8d604d,-1.245,8.9,side*2.42,.08,15.0,.68);
-  }
-  box(monument,0xcec1ac,0,17.05,0,2.4,1.0,5.94);
-  box(monument,0x8d604d,-1.216,16.98,0,.08,.42,5.01);
-  box(monument,0xcfc1a9,0,1.31,0,2.6,.69,5.96);
-
-  const hotel=roadsideFrame(structure,roadPose(roadById['novotel-west'],15,-21));
+  const hotel=roadsideFrame(structure,outsideArterial(roadPose(roadById['novotel-west'],15,-21),16));
   box(hotel,0xe5e0d4,0,5.7,0,27,11.4,12);
   for (let i=-4;i<=4;i++) for (const y of [2.2,5.4,8.7]) {
     box(hotel,0x59707a,i*2.7,y,6.04,2.13,1.67,.12);
@@ -1202,19 +1156,7 @@ function buildPerumnasRoundabout(structure, night, trees, terrain, concrete, lam
 }
 
 function buildLandmarks(structure) {
-  const hotel=roadsideFrame(structure,roadPose(roadById.north,roadById.north.length-41,29));
-  box(hotel,0xa9aeac,0,13,0,25,26,18);
-  box(hotel,0x556571,0,26.6,0,25.4,1.2,18.4);
-  box(hotel,0x757f82,0,2.5,-10,26,5,4.2);
-  for (let floor=1;floor<=7;floor++) for (let bay=-3;bay<=3;bay++) {
-    box(hotel,0x466176,bay*3.2,1.8+floor*3.0,-9.02,1.8,1.32,.095);
-    box(hotel,0xe1ded0,bay*3.2,1.01+floor*3.0,-9.12,2.15,.20,.24);
-  }
-  const hotelSign=sign(hotel,'NOVOTEL KARAWANG',0,-9.2,16,'#304551',true);
-  hotelSign.position.y=23.5;
-  hotelSign.rotation.y=Math.PI;
-
-  const entry=roadsideFrame(structure,roadPose(roadById['arteri-north'],24));
+  const entry=roadsideFrame(structure,outsideArterial(roadPose(roadById['arteri-north'],24),15));
   const welcome=sign(entry,'SELAMAT DATANG · KIIC',0,0,9.8,'#285745',true);
   welcome.position.y=5.9;
   welcome.rotation.y=-Math.PI/2;
@@ -1224,7 +1166,7 @@ function buildLandmarks(structure) {
   box(entry,0x466068,5,1.72,7.18,3.0,1.05,.13);
 
   const south=roadById['arteri-south'];
-  const plaza=roadsideFrame(structure,roadPose(south,south.length-58,-14));
+  const plaza=roadsideFrame(structure,outsideArterial(roadPose(south,south.length-58,-14),29));
   for (let i=-4;i<=4;i++) {
     box(plaza,0xd3d4c5,i*5.7,3.6,0,5.58,7.2,12);
     box(plaza,0x575f60,i*5.7,7.43,0,5.7,.44,12.6);
@@ -1273,6 +1215,11 @@ export function createScene() {
   apron.rotation.x=-Math.PI/2;
   apron.position.y=-.024;
   structure.add(apron);
+  const junctionGeometry=perumnasJunctionGeometry();
+  const junction=new T.Mesh(junctionGeometry,asphalt);
+  junction.rotation.x=-Math.PI/2;
+  junction.position.y=-.014;
+  structure.add(junction);
   const drawGrass=plantVerges(structure,seededRandom(72),wind,grassOnTunnelBank);
   const lampPositions = [];
   const junctionDeck = new T.CircleGeometry(1,32);
@@ -1308,13 +1255,19 @@ export function createScene() {
       apron.position.set(p.x,p.y-.006,p.z);
       structure.add(apron);
     }
-    ribbon(structure,road,0,road.length,s=>roadWidth(road,s),surface);
+    const boulevard=perumnas?boulevardStations(road):null;
+    if (boulevard) {
+      const [start,end]=boulevard;
+      if(start>.01) ribbon(structure,road,0,start,road.width,surface);
+      ribbon(structure,road,start,end,road.width,asphalt);
+      ribbon(structure,road,end,road.length,road.width,road.id==='loop-1'?asphalt:surface);
+    } else ribbon(structure,road,0,road.length,s=>roadWidth(road,s),surface,0,road.frontage?-.011:0);
     if (perumnas) {
-      for (let s=road.id==='loop-26'?road.length-170:10;s<road.length-7;s+=10.4) {
+      for (let s=road.id==='loop-26'?boulevard[0]+6:10;s<road.length-7;s+=10.4) {
         ribbon(structure,road,s,s+3.8,.115,0xc4c1b2,0,.025);
       }
     }
-    if (!road.oneWay) {
+    if (!road.oneWay || road.arterial) {
       // Build every dash into a single geometry rather than a draw per marking.
       const lines = new T.BufferGeometry(), vertices = [], indices = [];
       const markings = road.lanePaint==='arterial'?[-road.width*.24,0,road.width*.24]:[0];
@@ -1332,17 +1285,22 @@ export function createScene() {
     }
     for (const side of [-1,1]) {
       if (!perumnas && road.length>36) ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+      if (road.frontage || road.arterial && (side>0 || road.id==='loop-2' || road.id==='loop-23')) continue;
       if (road.district === 'town' || road.district === 'industrial') {
-        const start=road.id==='loop-1'?60:5;
-        const end=road.id==='loop-26'?road.length-165:road.length-5;
-        if (end>start) ribbon(structure,road,start,end,1.3,0x867f71,side*(road.width/2+.64),.095);
+        const start=road.id==='loop-1'?60:road.id==='loop-2'?46:5;
+        const end=road.length-(road.id==='loop-26'?165:road.id==='loop-25'?36:5);
+        if (boulevard) {
+          const before=Math.min(end,boulevard[0]), after=Math.max(start,boulevard[1]);
+          if (before>start) ribbon(structure,road,start,before,1.3,0x867f71,side*(road.width/2+.64),.095);
+          if (road.id==='loop-26' && end>after) ribbon(structure,road,after,end,1.3,0x867f71,side*(road.width/2+.64),.095);
+        } else if (end>start) ribbon(structure,road,start,end,1.3,0x867f71,side*(road.width/2+.64),.095);
       }
     }
-    if (road.district === 'town' || road.district === 'industrial') buildBuildings(structure,night,road,random);
-    if (road.oneWay && !road.annotated) continue;
+    if (!road.frontage && (road.district === 'town' || road.district === 'industrial')) buildBuildings(structure,night,road,random);
+    if (road.frontage || road.oneWay && !road.annotated) continue;
     for (let s=25;s<road.length-9;s+=34) {
       if (road.id==='loop-18' && s<tunnelWallEnd) continue;
-      const side = Math.floor(s/34)%2 ? 1 : -1;
+      const side = !road.arterial && Math.floor(s/34)%2 ? 1 : -1;
       const edge = roadPose(road,s,side*(road.width/2+1.1));
       if (atPerumnasRoundabout(edge,48) || drivableSurface(edge,.4)) continue;
       const head = roadPose(road,s,side*(road.width/2-1.65));
@@ -1355,11 +1313,11 @@ export function createScene() {
     }
   }
 
-  for (const [id, maxRadius] of [['novotel-n',34],['kiic-n',28]]) {
-    const names=id==='novotel-n'?['novotel-n','novotel-s','novotel-e','novotel-w']:
-      ['kiic-n','kiic-s','kiic-e','kiic-w'];
+  for (const maxRadius of [28]) {
+    const names=['kiic-n','kiic-s','kiic-e','kiic-w'];
     const middle=names.reduce((acc,key) => acc.add(new T.Vector3(junctionById[key].point.x,0,junctionById[key].point.z)),
       new T.Vector3()).multiplyScalar(.25);
+    if(inArterialReserve(middle,2.6)) continue;
     const radius=Math.min(maxRadius,closestLoop(middle).distance-5.4);
     if (radius<2) continue;
     const island = new T.Mesh(new T.CylinderGeometry(radius,radius+.6,.43,32),material(0x657a48));
@@ -1380,6 +1338,7 @@ export function createScene() {
   water.rotation.y=-.05;
   for (let s=bdami.length-32;s<bdami.length;s+=1.45) for (const side of [-1,1]) {
     const p=roadPose(bdami,s,side*5.35);
+    if(inArterialReserve(p,.28)) continue;
     const block=box(structure,Math.round(s/1.45)%2?0x303332:0xcca245,p.x,p.y+.24,p.z,1.39,.5,.35);
     block.rotation.y=-p.yaw;
   }
@@ -1392,9 +1351,13 @@ export function createScene() {
   buildRollingGardens(structure);
   buildPhotoLandmarks(structure);
   buildDirectionalSigns(structure);
+  buildArterialMedian(structure,box,material);
+  buildSundaneseGate(structure,{box,material,beam});
+  buildNovotelRoundabout(structure,{box,material,asphalt});
   buildTunnel(structure,concrete,masonry,terrain.material);
   const trees=buildTrees(structure,wind,random);
   const frontages=buildPerumnasRoundabout(structure,night,trees,terrain.material,concrete,lampPositions);
+  buildPerumnasBoulevard(structure,trees,{box,material,random:seededRandom(4320),sway:(m,shape)=>swayMaterial(m,wind,shape)});
   const updatePedestrians=addPerumnasPedestrians(scene,frontages);
   const conifers=buildSanDiegoConifers(structure,wind);
   instanceScenery(structure);
@@ -1423,7 +1386,10 @@ export function createScene() {
   const reflectionRoads=[['loop-1','loop-26'],['loop-8'],['loop-9'],['loop-12'],['loop-14']];
   const reflections=reflectionRoads.map(ids => {
     const road=roadById[ids[0]];
-    const surface=ids.length>1?apronGeometry:stripGeometry(road,5,road.length-5,road.width-.35,0,0,true);
+    const surface=ids.length>1?mergeGeometries([apronGeometry,junctionGeometry,...ids.map(id=>{
+      const lane=roadById[id];
+      return stripGeometry(lane,...boulevardStations(lane),lane.width-.27,0,0,true);
+    })]):stripGeometry(road,5,road.length-5,road.width-.35,0,0,true);
     const mesh=wetReflection(surface,512,288);
     mesh.rotation.x=-Math.PI/2;
     mesh.position.y=.022;
@@ -1446,7 +1412,8 @@ export function createScene() {
     perumnasDeck.roughness=.93-wet*.50;
     const surface=drivableSurface(focus,5);
     for (const {ids,mesh} of reflections) {
-      mesh.visible=wet>.05 && ids.includes(surface?.road.id);
+      const inApproach=ids.length>1 && atPerumnasJunction(focus,56);
+      mesh.visible=wet>.05 && (inApproach || ids.includes(surface?.road.id));
       mesh.material.uniforms.wetness.value=ids.includes('loop-26')?wet*.72:wet;
     }
     atmosphere.update(dt,camera,focus);
@@ -1472,11 +1439,11 @@ function sculpt(parent, surface, x, y, z, length, height, width) {
   return mesh;
 }
 
-export function vehicle(type, color, work = false) {
+export function vehicle(type, color, work = false, variant=0) {
   const group = new T.Group();
-  const truck = type === 'truck', bike = type === 'bike';
-  const length = truck ? 6.2 : bike ? 1.85 : 4.2;
-  const width = truck ? 2.36 : bike ? .65 : 1.82;
+  const truck = type === 'truck';
+  const length = truck ? 6.2 : 4.2;
+  const width = truck ? 2.36 : 1.82;
   const deck = truck ? 1.0 : .61;
   if (!bodyPaint.has(color)) bodyPaint.set(color, new T.MeshStandardMaterial({
     color, roughness: .33, metalness: .28,
@@ -1485,22 +1452,26 @@ export function vehicle(type, color, work = false) {
   const lights = new T.Group();
   group.userData.lights = lights;
   group.add(lights);
+  if(!work) {
+    buildTrafficVehicle(group,lights,type,paint,{box,glow,sculpt,material,beam},variant);
+    return group;
+  }
   const shadow = new T.Mesh(new T.CircleGeometry(1, 16),
     new T.MeshBasicMaterial({ color: 0x16211a, transparent: true, opacity: .24, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = .035;
   shadow.scale.set(length * .63, width * .69, 1);
   group.add(shadow);
-  const tires = bike ? [-.58, .62] : [-length * .32, length * .32];
+  const tires = [-length * .32, length * .32];
   for (const x of tires) {
-    for (const z of bike ? [0] : [-width * .47, width * .47]) {
-      const radius = bike ? .29 : .37;
+    for (const z of [-width * .47, width * .47]) {
+      const radius = truck?.51:.41;
       const wheel = new T.Mesh(tireGeometry, material(0x1a1e20));
-      wheel.scale.set(radius, bike ? .15 : .31, radius);
+      wheel.scale.set(radius, .31, radius);
       wheel.rotation.x = Math.PI / 2;
       wheel.position.set(x, radius, z);
       group.add(wheel);
-      if (!bike) {
+      {
         const hub = new T.Mesh(tireGeometry, material(0x889398));
         hub.scale.set(.19, .034, .19);
         hub.rotation.x = Math.PI / 2;
@@ -1510,31 +1481,9 @@ export function vehicle(type, color, work = false) {
     }
   }
 
-  if (bike) {
-    sculpt(group, paint, -.24, .51, 0, 1.22, .3, .41);
-    sculpt(group, material(0x222b2b), -.36, .68, 0, .68, .12, .37);
-    const shield = sculpt(group, paint, .42, .62, 0, .26, .51, .39);
-    shield.rotation.z = -.22;
-    sculpt(group, material(0x202526), .42, .86, 0, .17, .11, .55);
-    const jacket = sculpt(group, material(0x405456), -.27, 1.01, 0, .38, .49, .34);
-    jacket.rotation.z = -.28;
-    const helmet = new T.Mesh(new T.SphereGeometry(.145, 12, 9), material(0xd7d6c9));
-    helmet.position.set(-.16, 1.35, 0);
-    group.add(helmet);
-    sculpt(group, glass, -.026, 1.36, 0, .09, .125, .24);
-    for (const side of [-1, 1]) {
-      const arm = sculpt(group, material(0x405456), .09, 1.0, side * .18, .46, .09, .095);
-      arm.rotation.z = -.39;
-      sculpt(group, material(0x222a2d), -.13, .68, side * .19, .43, .16, .14);
-      box(group, 0x323b3e, .45, .96, side * .27, .12, .07, .075);
-    }
-    glow(lights, 0xffedca, .60, .68, 0, .10, .115, .18);
-    glow(lights, 0xf9342c, -.82, .60, 0, .06, .085, .16);
-    return group;
-  }
   sculpt(group, paint, 0, deck, 0, length, .49, width);
-  const cabX = work || truck ? length * .25 : -.12;
-  const cabLength = work || truck ? length * .40 : length * .56;
+  const cabX = length * .25;
+  const cabLength = length * .40;
   const cabY = deck + (truck ? .72 : .43);
   sculpt(group, glass, cabX, cabY, 0, cabLength, truck ? .93 : .67, width * .91);
   sculpt(group, paint, cabX - .04, cabY + (truck ? .48 : .35), 0, cabLength * .94, .16, width * .94);
@@ -1552,13 +1501,7 @@ export function vehicle(type, color, work = false) {
     glow(lights, 0xffe9b9, length * .514, deck + .10, z, .047, .095, width * .17);
     glow(lights, 0xf03c30, -length * .514, deck + .11, z, .047, .12, width * .12);
   }
-  if (truck && !work) {
-    sculpt(group, paint, -length * .20, deck + .94, 0, length * .57, 1.74, width);
-    const rear = -length * .49;
-    box(group, 0x798888, rear, deck + .95, 0, .05, 1.63, width * .91);
-    for (const z of [-width * .25, width * .25]) box(group, 0x425054, rear - .038, deck + .96, z, .05, 1.46, .035);
-  }
-  if (work) {
+  {
     const driverSide = -width * .465;
     box(group, 0x1e3437, cabX + .12, cabY, driverSide, cabLength * .76, .39, .035);
     box(group, 0xdad1ab, cabX + .16, cabY - .09, driverSide - .019, .24, .19, .027);

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { drivableSurface, network, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
+import { arterialPlanting, arterialRange, boulevardSection, drivableSurface, inArterialReserve, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
 
 const colors = [0x5b7b35, 0x688b39, 0x7d983f, 0x899e43, 0x98aa50, 0xa6b157]
   .map(color=>new T.Color(color));
@@ -93,6 +93,7 @@ function vergeSeeds(random, tunnelBank) {
     for (let s=7;s<road.length-7;s+=.48) {
       const heightFactor=.84+.16*Math.sin(s*.08);
       for (const side of [-1,1]) {
+        if (road.arterial && side>0) continue;
         if (road.oneWay && !road.annotated && Math.floor(s)%2) continue;
         for (let band=0;band<3;band++) {
           if (band>0 && random()<(band===1?.30:.57)) continue;
@@ -102,7 +103,7 @@ function vergeSeeds(random, tunnelBank) {
           const p=roadPose(road,along,side*distance);
           const onFootway=rollingFootways.some(walk=>walk.road===road.id && walk.side===side &&
             along>=walk.start-.55 && along<=walk.end+.55 && distance<nearEdge+4.35);
-          if (onFootway || drivableSurface({...p,y:undefined},.32)) continue;
+          if (onFootway || inArterialReserve(p,.15) || drivableSurface({...p,y:undefined},.32)) continue;
           const bank=tunnelBank(road,along,distance);
           result.push({...p,y:bank??-.155,
             height:(.64+random()*.62)*heightFactor*(band===0?1.14:1),
@@ -129,12 +130,61 @@ function roundaboutSeeds(random) {
   return seeds;
 }
 
+function boulevardSeeds(random) {
+  const seeds=[];
+  const {west,east}=perumnasBoulevard;
+  for (let x=west+2;x<east-2;x+=.57) {
+    const p=boulevardSection(x);
+    const margin=.62;
+    for(let z=p.parkNorth+margin;z<p.parkSouth-margin;z+=.65) {
+      if (random()<.47) continue;
+      if (x<west+18 && z>p.parkSouth-4.4 && x>west+7) continue;
+      seeds.push({x:x+random()*.39,y:.157,z:z+random()*.27,
+        height:.43+random()*.48,spread:.69+random()*.31,
+        tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
+    }
+  }
+  return seeds;
+}
+
+function arterialSeeds(random) {
+  const seeds=[];
+  for(let z=arterialRange.start+23;z<arterialRange.end-16;z+=1.27){
+    for(const strip of arterialPlanting(z)){
+      if(!strip) continue;
+      const {west,east,y}=strip;
+      for(let x=west+.42;x<east-.42;x+=.57){
+        if(random()<.24) continue;
+        const height=.36+random()*.53;
+        seeds.push({x:x+random()*.20,y:y+.14,z:z+random()*.83,height,
+          spread:.64+random()*.22,tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
+      }
+    }
+  }
+  return seeds;
+}
+
+function novotelSeeds(random) {
+  const seeds=[];
+  const {center,islandRadius}=novotelRoundabout;
+  for(let x=-islandRadius;x<islandRadius;x+=.66) for(let z=-islandRadius;z<islandRadius;z+=.66){
+    const r=Math.hypot(x,z);
+    if(r>islandRadius-.57 || r<7.3 || random()<.15) continue;
+    const tier=novotelTerraces.findLast(terrace=>r<=terrace.radius);
+    if(tier.radius-r<.85) continue;
+    seeds.push({x:center.x+x+random()*.35,z:center.z+z+random()*.35,y:center.y+tier.height,
+      height:.38+random()*.52,spread:.69+random()*.26,tint:Math.floor(random()*colors.length),
+      yaw:random()*Math.PI*2});
+  }
+  return seeds;
+}
+
 export function plantVerges(group,random,wind,tunnelBank) {
   const close=grassGeometry(13,random,true);
   const far=grassGeometry(5,random,false);
   const material=grassMaterial(wind);
   const cells=new Map();
-  for (const p of [...vergeSeeds(random,tunnelBank),...roundaboutSeeds(random)]) {
+  for (const p of [...vergeSeeds(random,tunnelBank),...roundaboutSeeds(random),...boulevardSeeds(random),...arterialSeeds(random),...novotelSeeds(random)]) {
     const x=Math.floor(p.x/42),z=Math.floor(p.z/42);
     const key=`${x}:${z}`;
     if (!cells.has(key)) cells.set(key,{x:x*42+21,z:z*42+21,seeds:[]});

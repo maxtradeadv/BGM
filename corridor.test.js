@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { drivableSurface, fieldRoute, network, panoramaPoints, perumnasRoundabout, roadById, roadPose } from './corridor.js';
+import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, boulevardSection, drivableSurface, fieldRoute, inArterialReserve, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasRoundabout, perumnasTower, roadById, roadPose, sundaneseGate } from './corridor.js';
+import { containerDimensions } from './mission.js';
 
 test('the annotated route is a continuous driveable loop including 26 to 1',()=>{
   assert.equal(fieldRoute.length,26);
@@ -53,4 +54,88 @@ test('panorama points preserve numbering and place each camera on the printed nu
     assert.ok(sameSide>0,`camera #${p.no}`);
     assert.equal(p.camera.y,p.point.y+1.72);
   }
+});
+
+test('the boulevard median and tower sit between the two playable directions',()=>{
+  for (let x=perumnasBoulevard.west+6;x<perumnasBoulevard.east-6;x+=5) {
+    const p=boulevardSection(x);
+    assert.equal(drivableSurface({x,z:p.north}).road.id,'loop-26');
+    assert.equal(drivableSurface({x,z:p.south}).road.id,'loop-1');
+    assert.equal(drivableSurface({x,z:(p.parkNorth+p.parkSouth)/2}),null);
+  }
+  for (const x of [-1.82,1.82]) for (const z of [-1.28,1.28]) {
+    const {yaw}=perumnasTower;
+    assert.equal(drivableSurface({
+      x:perumnasTower.x+x*Math.cos(yaw)-z*Math.sin(yaw),
+      z:perumnasTower.z+x*Math.sin(yaw)+z*Math.cos(yaw),
+    },.25),null);
+  }
+  assert.deepEqual(panoramaPoints[1].views.map(view=>view.name),['Taman','Menara','Pertigaan','Arteri','Gapura']);
+  for (const {camera} of panoramaPoints[1].views) assert.ok(drivableSurface(camera));
+});
+
+test('both main carriageways have two usable lanes and a continuous low median',()=>{
+  for(let z=arterialRange.start+72;z<arterialRange.end-38;z+=17){
+    if(z>=novotelRoundabout.approachNorth && z<=novotelRoundabout.approachSouth) continue;
+    const {west,east,xScale}=arterialSection(z);
+    assert.ok(Math.abs((east.x-west.x)/xScale-arterialSpacing)<.01);
+    for (const p of [west,east]) for(const offset of [-2,2]) {
+      const surface=drivableSurface({x:p.x+offset,z,y:p.y});
+      assert.ok(surface?.road.arterial, `unavailable through lane at ${z}`);
+    }
+    const median={x:(west.x+east.x)/2,z,y:west.y};
+    assert.equal(drivableSurface(median),null);
+    assert.ok(inArterialReserve(median,8));
+    const [strip]=arterialPlanting(z);
+    assert.ok(Math.abs((strip.east-strip.west)/xScale-arterialMedianWidth)<.01);
+  }
+});
+
+test('the circular Novotel roundabout has room for a full turn with a container trailer',()=>{
+  const {center,radius,islandRadius}=novotelRoundabout;
+  assert.equal(drivableSurface(center),null);
+  for(let i=0;i<48;i++){
+    const angle=i*Math.PI/24;
+    const at=(a,r)=>({x:center.x+r*Math.cos(a),z:center.z+r*Math.sin(a),y:center.y});
+    const tractor=at(angle,radius+1.8);
+    const tangent=angle+Math.PI/2;
+    const {width,cabFront,hinge,trailerRear,trailerAxle}=containerDimensions;
+    assert.equal(drivableSurface(at(angle,islandRadius-.4)),null);
+    const hitch={x:tractor.x-Math.cos(tangent)*hinge,z:tractor.z-Math.sin(tangent)*hinge,y:center.y};
+    const axle=at(angle-(trailerAxle+hinge)/(radius+1.8),radius+1.8);
+    const yaw=Math.atan2(hitch.z-axle.z,hitch.x-axle.x);
+    for(const [origin,direction,longitudinal] of [[tractor,tangent,cabFront],[hitch,yaw,-trailerRear]]){
+      for(const side of [-1,1]){
+        const lateral=side*width/2;
+        const corner={x:origin.x+Math.cos(direction)*longitudinal-Math.sin(direction)*lateral,
+          z:origin.z+Math.sin(direction)*longitudinal+Math.cos(direction)*lateral,y:center.y};
+        assert.ok(drivableSurface(corner),`container leaves paving at angle ${angle}`);
+      }
+    }
+  }
+});
+
+test('frontage lanes split and rejoin, with planted strips under the outer gate piers',()=>{
+  for(const id of ['frontage-east','frontage-west']){
+    const road=roadById[id];
+    for(let s=15;s<road.length-10;s+=6) assert.ok(drivableSurface(roadPose(road,s)));
+    for(const s of [0,road.length]){
+      const p=roadPose(road,s);
+      assert.ok(drivableSurface(p).road.arterial);
+    }
+  }
+  const z=sundaneseGate.z;
+  const [,left,right]=arterialPlanting(z);
+  for(const strip of [left,right]) {
+    assert.ok(strip.east-strip.west>2);
+    assert.equal(drivableSurface({x:(strip.west+strip.east)/2,z,y:strip.y},.35),null);
+  }
+});
+
+test('the junction pavement connects both straight approaches without extending through Lebak Sari',()=>{
+  const {center}=perumnasJunction;
+  for(let x=center.x;x<perumnasBoulevard.west-1;x+=2.1){
+    for(const z of [center.z-9,center.z,center.z+10]) assert.ok(drivableSurface({x,z}));
+  }
+  assert.equal(drivableSurface({x:center.x-45,z:center.z}),null);
 });

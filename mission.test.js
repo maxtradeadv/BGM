@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clock,initialTraffic,point,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
-import { roadById,roadPose } from './corridor.js';
+import { clock,initialTraffic,point,roadLayout,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
+import { drivableSurface,originalLoopById,roadById,roadPose } from './corridor.js';
 
 function run(state,steps,cones=[]) {
   for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
@@ -56,8 +56,23 @@ test('a complete barrier row increases delay where no bypass remains', () => {
     state.id=1;
     return state;
   }
-  const row=[-3.1,-1.55,0,1.55,3.1].map(offset=>roadPose(road,53,offset));
+  const row=[-4.65,-3.1,-1.55,0,1.55,3.1,4.65].map(offset=>roadPose(road,53,offset));
   assert.ok(run(setup(),90,row).delay>run(setup(),90).delay);
+});
+
+test('existing saves follow the corrected arterial without losing positions or traffic',()=>{
+  const road=originalLoopById['loop-2'];
+  const driver=roadPose(road,road.length*.65,-1.9);
+  const live=initialTraffic();
+  live.cars.push(seededCar('car',0,road.id,road.length*.75));
+  const saved={version:3,driver,cones:[roadPose(road,road.length*.55,1.65)],live,reference:live};
+  const upgraded=upgradeSession(saved);
+  assert.equal(upgraded.roadLayout,roadLayout);
+  assert.notEqual(upgraded.driver.x,driver.x);
+  assert.equal(drivableSurface(upgraded.driver).road.id,road.id);
+  assert.equal(drivableSurface(upgraded.cones[0]).road.id,road.id);
+  assert.equal(drivableSurface(point(upgraded.live.cars[0])).road.id,road.id);
+  assert.equal(upgradeSession(upgraded),upgraded);
 });
 
 test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {

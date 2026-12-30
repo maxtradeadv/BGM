@@ -89,6 +89,8 @@ button.primary{display:flex;justify-content:space-between;min-width:144px}
   z-index:2;border:1px solid #d8dac03b;border-radius:13px;padding:9px 11px;background:#111b16f5
 }
 #map-detail{font-size:11px;color:#f4efd9;margin-bottom:8px;max-width:17ch}
+#map-views:not([hidden]){display:grid;grid-template-columns:repeat(2,1fr);gap:3px;margin-bottom:8px}
+#map-views button{font-size:10px;min-height:30px;padding:4px 6px;border-radius:6px}
 #map-stops{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
 #map-stops button{font-size:9px;font-variant-numeric:tabular-nums;min-height:24px;padding:3px 4px;border-radius:5px}
 #map-legend small{padding:7px 0 0;font-size:8px}

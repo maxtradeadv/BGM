@@ -3,7 +3,7 @@
 // the intermediate vertices toward the next numbered point.
 export const annotatedLoop = [
   { no:1, area:'Perumnas · bundaran Kebun Buah', at:[806,143], label:[821,114], via:[[787,146],[750,140]] },
-  { no:2, area:'Perumnas · belokan masuk', at:[708,132], label:[725,165], via:[[696,170],[677,222],[668,252],[677,268]] },
+  { no:2, area:'Perumnas · taman sebelum pertigaan', at:[708,132], label:[725,165], via:[[696,170],[677,222],[668,252],[677,268]] },
   { no:3, area:'Novotel · sisi timur', at:[665,288], label:[707,269], via:[[649,285],[634,327]] },
   { no:4, area:'BDAMI · sisi timur', at:[618,371,2.3], label:[651,357], via:[[606,402,1.35],[595,434,.5]] },
   { no:5, area:'Pendekat KIIC · sisi timur', at:[585,470,.35], label:[617,456], via:[[597,482,.45],[576,529,1.1],[554,581,1.55]] },

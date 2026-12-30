@@ -1,4 +1,4 @@
-import { directionPose, network, panoramaPoints, roadsideDirections } from './corridor.js';
+import { directionPose, network, novotelRoundabout, panoramaPoints, perumnasJunction, roadsideDirections } from './corridor.js';
 import { point } from './mission.js';
 
 const signMarkers=roadsideDirections.map(directionPose);
@@ -14,6 +14,15 @@ export function createMinimap(canvas) {
   const x = p => p.x*scale+(canvas.width-(left+right)*scale)/2;
   const y = p => p.z*scale+(canvas.height-(top+bottom)*scale)/2;
   const toll = new Path2D(), route = new Path2D();
+  const junction = new Path2D();
+  for (const [i,[east,south]] of perumnasJunction.outline.entries()) {
+    const p={x:east,z:south};
+    if(i===0) junction.moveTo(x(p),y(p));
+    else junction.lineTo(x(p),y(p));
+  }
+  junction.closePath();
+  const roundabout=new Path2D();
+  roundabout.arc(x(novotelRoundabout.center),y(novotelRoundabout.center),novotelRoundabout.radius*scale,0,Math.PI*2);
   for (const road of network) {
     const path = road.closed ? toll : route;
     const first = road.points[0];
@@ -51,6 +60,9 @@ export function createMinimap(canvas) {
     pen.strokeStyle='#e1b96b';
     pen.lineWidth=expanded?1.75:3.2;
     pen.stroke(route);
+    pen.stroke(roundabout);
+    pen.fillStyle='#e1b96b8c';
+    pen.fill(junction);
     if (expanded) {
       for (const p of signMarkers) {
         pen.fillStyle='#63c49b';

@@ -31,14 +31,18 @@ function segment(id, from, to, interior = [], options = {}) {
   const b = locations.get(to);
   const line = positions([a.pixel, ...interior, b.pixel]);
   const points = smoothCorners(line);
-  let length = 0;
-  points.forEach((point, i) => {
-    if (i) length += Math.hypot(point.x - points[i-1].x, point.z - points[i-1].z);
-    point.s = length;
-  });
-  const road = { id, from, to, points, length, width: 10.2, ...options };
+  const road = { id, from, to, points, length: measure(points), width: 10.2, ...options };
   roads.push(road);
   return road;
+}
+
+function measure(points) {
+  let length=0;
+  for(let i=0;i<points.length;i++){
+    if(i) length+=Math.hypot(points[i].x-points[i-1].x,points[i].z-points[i-1].z);
+    points[i].s=length;
+  }
+  return length;
 }
 
 function mix(a, b, t) {
@@ -167,6 +171,209 @@ for (const [index,mark] of annotatedLoop.entries()) {
   });
 }
 const loopRoads=roads.filter(road=>road.annotated);
+const originalLoop=loopRoads.map(road=>({...road}));
+export const originalLoopById=Object.fromEntries(originalLoop.map(road=>[road.id,road]));
+
+export const arterialWidth=10.8;
+export const arterialMedianWidth=2.35;
+export const arterialSpacing=arterialWidth+arterialMedianWidth;
+const southbound=loopRoads.slice(1,7);
+const northbound=loopRoads.slice(14,23);
+const arterialStart=northbound.at(-1).points.at(-1).z;
+const arterialEnd=southbound.at(-1).points.at(-1).z;
+export const arterialRange={start:arterialStart,end:arterialEnd};
+const rawSouth=southbound.flatMap(road=>road.points.slice(0,-1)).concat(southbound.at(-1).points.at(-1));
+const orderedNorth=northbound.flatMap(road=>road.points.slice(0,-1)).concat(northbound.at(-1).points.at(-1));
+const rawNorth=orderedNorth.slice().reverse();
+
+function pointAtZ(points,z) {
+  if(z<=points[0].z) return points[0];
+  if(z>=points.at(-1).z) return points.at(-1);
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(a.z<=z && b.z>z) return mix(a,b,(z-a.z)/(b.z-a.z));
+  }
+}
+
+function rawMedian(z) {
+  return mix(pointAtZ(rawSouth,z),pointAtZ(rawNorth,z),.5);
+}
+
+function arterialAxis(z) {
+  const a=rawMedian(z-18), b=rawMedian(z), c=rawMedian(z+18);
+  return {...mix(mix(a,c,.5),b,.55),z};
+}
+
+const smoothstep=(value)=>{
+  const t=Math.max(0,Math.min(1,value));
+  return t*t*(3-2*t);
+};
+
+function baseArterialSection(z) {
+  const middle=arterialAxis(z);
+  const dx=(arterialAxis(z+2).x-arterialAxis(z-2).x)/4;
+  const xScale=Math.hypot(1,dx);
+  const weight=smoothstep((z-arterialStart)/67)*smoothstep((arterialEnd-z)/32);
+  const halfSpacing=arterialSpacing*xScale*.5;
+  const west=mix(pointAtZ(rawNorth,z),{...middle,x:middle.x-halfSpacing},weight);
+  const east=mix(pointAtZ(rawSouth,z),{...middle,x:middle.x+halfSpacing},weight);
+  return {z,west,east,xScale,weight};
+}
+
+const novotelZ=southbound[0].points.at(-1).z;
+export const novotelRoundabout={
+  center:{...arterialAxis(novotelZ),y:.045},radius:34.5,islandRadius:28.95,
+  approachNorth:novotelZ-63,approachSouth:novotelZ+65,
+};
+export const novotelHotel={
+  x:novotelRoundabout.center.x-61,z:novotelZ-38,y:0,yaw:-1.06,
+};
+export const novotelTerraces=[
+  {radius:novotelRoundabout.islandRadius,height:.19},
+  {radius:23.8,height:.42},
+  {radius:18.5,height:.72},
+  {radius:13.55,height:1.02},
+  {radius:8.7,height:1.38},
+];
+
+export function atNovotelRoundabout(p,margin=0) {
+  const {center,radius}=novotelRoundabout;
+  return Math.hypot(p.x-center.x,p.z-center.z)<radius+arterialWidth/2+margin;
+}
+
+function interpolateEdge(a,b,aSlope,bSlope,t,length) {
+  const t2=t*t,t3=t2*t;
+  return (2*t3-3*t2+1)*a+(t3-2*t2+t)*length*aSlope+(-2*t3+3*t2)*b+(t3-t2)*length*bSlope;
+}
+
+export function arterialSection(z) {
+  const section=baseArterialSection(z);
+  const {center,radius,approachNorth,approachSouth}=novotelRoundabout;
+  if(z<=approachNorth || z>=approachSouth) return section;
+  const arcLimit=28;
+  const relative=z-center.z;
+  for(const [side,sign] of [['west',-1],['east',1]]){
+    const offset=Math.sqrt(radius*radius-Math.min(Math.abs(relative),arcLimit)**2)*sign;
+    const circleX=center.x+offset;
+    if(Math.abs(relative)<=arcLimit) {
+      Object.assign(section[side],{x:circleX,y:center.y,z});
+      continue;
+    }
+    const north=relative<0;
+    const join=north?approachNorth:approachSouth;
+    const arc=center.z+(north?-arcLimit:arcLimit);
+    const length=arc-join;
+    const t=(z-join)/length;
+    const before=baseArterialSection(join-1)[side];
+    const after=baseArterialSection(join+1)[side];
+    const entry=baseArterialSection(join)[side];
+    Object.assign(section[side],{
+      x:interpolateEdge(entry.x,circleX,(after.x-before.x)/2,-(arc-center.z)/offset,t,length),
+      y:entry.y+(center.y-entry.y)*smoothstep(t),z,
+    });
+  }
+  return section;
+}
+
+function rebuildCarriageways(carriageway,side) {
+  for(const road of carriageway){
+    road.width=arterialWidth;
+    road.arterial=true;
+    road.deck='asphalt';
+    const from=road.points[0],to=road.points.at(-1);
+    const count=Math.ceil(Math.abs(to.z-from.z)/5);
+    road.points=Array.from({length:count+1},(_,i)=>{
+      const z=from.z+(to.z-from.z)*i/count;
+      return {...arterialSection(z)[side],z};
+    });
+    road.length=measure(road.points);
+    locations.get(road.from).point=road.points[0];
+    locations.get(road.to).point=road.points.at(-1);
+  }
+}
+rebuildCarriageways(southbound,'east');
+rebuildCarriageways(northbound,'west');
+
+const frontageStart=arterialStart+52;
+const frontageEnd=novotelZ-41;
+const frontageWidth=5.7;
+const frontageSeparation=arterialWidth/2+frontageWidth/2+2.55;
+
+function frontageBlend(z) {
+  return smoothstep((z-frontageStart)/34)*smoothstep((frontageEnd-z)/19);
+}
+
+function frontageOffset(z) {
+  return 2.25+(frontageSeparation-2.25)*frontageBlend(z);
+}
+
+export function arterialFrontageClearance(z) {
+  if(z<frontageStart || z>frontageEnd) return 0;
+  return Math.max(0,frontageOffset(z)+frontageWidth/2-arterialWidth/2);
+}
+
+const frontageRoads=['east','west'].map((side,index)=>{
+  const count=Math.ceil((frontageEnd-frontageStart)/4);
+  const points=Array.from({length:count+1},(_,i)=>{
+    const fraction=index===0?i/count:1-i/count;
+    const z=frontageStart+(frontageEnd-frontageStart)*fraction;
+    const section=arterialSection(z);
+    const p=section[side];
+    return {...p,z,x:p.x+(index===0?1:-1)*frontageOffset(z)*section.xScale};
+  });
+  const road={
+    id:'frontage-'+side,points,length:measure(points),width:frontageWidth,
+    oneWay:true,frontage:true,district:'town',deck:'concrete',
+  };
+  roads.push(road);
+  return road;
+});
+const drivingRoads=[...loopRoads,...frontageRoads];
+const drivingBounds=drivingRoads.map(road=>({
+  road,halfWidth:Math.max(road.width,road.apron??0)/2,
+  minX:Math.min(...road.points.map(p=>p.x)),maxX:Math.max(...road.points.map(p=>p.x)),
+  minZ:Math.min(...road.points.map(p=>p.z)),maxZ:Math.max(...road.points.map(p=>p.z)),
+}));
+
+export const sundaneseGate={z:southbound[0].points.at(-1).z-67};
+
+export function arterialPlanting(z) {
+  const {west,east,xScale}=arterialSection(z);
+  const y=(west.y+east.y)*.5;
+  const x=(west.x+east.x)*.5;
+  const half=arterialMedianWidth*xScale*.5;
+  const clearOfCircle=z<novotelRoundabout.approachNorth || z>novotelRoundabout.approachSouth;
+  const strips=[clearOfCircle?{west:x-half,east:x+half,y}:null];
+  const gap=frontageOffset(z)-frontageWidth/2-arterialWidth/2;
+  if(z>=frontageStart && z<=frontageEnd && gap>.40){
+    const left=west.x-arterialWidth/2*xScale;
+    const right=east.x+arterialWidth/2*xScale;
+    strips.push({west:left-gap*xScale,east:left,y:west.y},{west:right,east:right+gap*xScale,y:east.y});
+  }
+  return strips;
+}
+
+export function inArterialReserve(p,margin=0) {
+  if(atNovotelRoundabout(p,margin)) return true;
+  if(p.z<arterialStart-margin || p.z>arterialEnd+margin) return false;
+  const {west,east,xScale}=arterialSection(Math.max(arterialStart,Math.min(arterialEnd,p.z)));
+  const pad=(arterialWidth/2+arterialFrontageClearance(p.z)+margin)*xScale;
+  return p.x>=west.x-pad && p.x<=east.x+pad;
+}
+
+export function outsideArterial(p,clearance) {
+  if(!inArterialReserve(p,clearance)) return p;
+  if(atNovotelRoundabout(p,clearance)){
+    const {center,radius}=novotelRoundabout;
+    const dx=p.x-center.x,dz=p.z-center.z;
+    const facing=Math.atan2(dz,dx);
+    const distance=radius+arterialWidth/2+clearance+.3;
+    return {...p,x:center.x+Math.cos(facing)*distance,z:center.z+Math.sin(facing)*distance};
+  }
+  const {west,east,xScale}=arterialSection(p.z);
+  const pad=(arterialWidth/2+arterialFrontageClearance(p.z)+clearance+.3)*xScale;
+  return {...p,x:p.x<(west.x+east.x)/2?west.x-pad:east.x+pad};
+}
 
 // Trace the gray interchange ramps separately from the player's dark loop.
 const rampSurfaces = [
@@ -181,7 +388,7 @@ for (const [id, trace] of rampSurfaces) {
   location(to,null,photoPixel(trace.at(-1)));
   segment(id,from,to,trace.slice(1,-1).map(photoPixel),{width:7.6,closed:true,visualRamp:true});
 }
-export const network=[...loopRoads,...roads.filter(road=>road.closed)];
+export const network=[...drivingRoads,...roads.filter(road=>road.closed)];
 export const roadById=Object.fromEntries(roads.map(road=>[road.id,road]));
 export const junctionById=Object.fromEntries(locations);
 export const fieldRoute=loopRoads.map(road=>({road:road.id,dir:1}));
@@ -229,14 +436,57 @@ export function roadWidth(road,station) {
   return road.width+((road.apron??road.width)-road.width)*blend;
 }
 
-function onPerumnasApron(point, margin) {
-  if (!atPerumnasRoundabout(point,80) || Math.abs(point.y??0)>3.1) return false;
-  const {center,rx,rz,apron}=perumnasRoundabout;
-  const x=point.x-center.x, z=point.z-center.z;
-  if (Math.hypot(x/(rx+Math.max(0,-margin)),z/(rz+Math.max(0,-margin)))<1) return false;
+const [boulevardWest,boulevardEast]=positions([[719,0],[782,0]].map(photoPixel)).map(p=>p.x);
+export const perumnasBoulevard={ west:boulevardWest,east:boulevardEast };
+
+function roadAtEast(road,x) {
+  const i=road.points.findIndex((p,index)=>index>0 &&
+    x>=Math.min(p.x,road.points[index-1].x) && x<=Math.max(p.x,road.points[index-1].x));
+  const a=road.points[i-1], b=road.points[i];
+  const amount=(x-a.x)/(b.x-a.x);
+  return roadPose(road,a.s+(b.s-a.s)*amount);
+}
+
+export function boulevardSection(x) {
+  const north=roadAtEast(roadById['loop-26'],x);
+  const south=roadAtEast(roadById['loop-1'],x);
+  const edge=(road,p)=>(road.width/2+.21)/Math.abs(Math.cos(p.yaw));
+  const parkNorth=north.z+edge(roadById['loop-26'],north);
+  const parkSouth=south.z-edge(roadById['loop-1'],south);
+  const taper=Math.min(1,(x-boulevardWest)/4.2,(boulevardEast-x)/5.3);
+  const middle=(parkNorth+parkSouth)/2;
+  return { x,north:north.z,south:south.z,parkNorth:middle+(parkNorth-middle)*taper,
+    parkSouth:middle+(parkSouth-middle)*taper };
+}
+
+export function atPerumnasBoulevard(p,padding=0) {
+  if (p.x<boulevardWest-padding || p.x>boulevardEast+padding) return false;
+  const section=boulevardSection(Math.min(boulevardEast,Math.max(boulevardWest,p.x)));
+  return p.z>=section.north-22-padding && p.z<=section.south+22+padding;
+}
+
+export function boulevardStations(road) {
+  return [boulevardWest,boulevardEast].map(x=>projectOnRoad(road,roadAtEast(road,x)).s).sort((a,b)=>a-b);
+}
+
+const towerSection=boulevardSection(boulevardWest+11);
+export const perumnasTower={x:towerSection.x,y:.16,z:towerSection.parkSouth-2.7,yaw:-1.09};
+
+export const perumnasJunction = {
+  center:positions([photoPixel([705,127])])[0],
+  outline:positions([[689,154],[697,127],[705,102],[716,104],[711,118],[719,118],
+    [719,138],[708,139],[701,158]].map(photoPixel)).map(p=>[p.x,p.z]),
+};
+
+export function atPerumnasJunction(point,radius) {
+  const {center}=perumnasJunction;
+  return Math.hypot(point.x-center.x,point.z-center.z)<radius;
+}
+
+function inPaving(x,z,outline,margin) {
   let inside=false, edgeDistance=Infinity;
-  for (let i=0,j=apron.length-1;i<apron.length;j=i++) {
-    const [a,b]=apron[j], [c,d]=apron[i];
+  for (let i=0,j=outline.length-1;i<outline.length;j=i++) {
+    const [a,b]=outline[j], [c,d]=outline[i];
     if ((b>z)!==(d>z) && x < a+(c-a)*(z-b)/(d-b)) inside=!inside;
     const dx=c-a,dz=d-b;
     const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz)));
@@ -245,9 +495,20 @@ function onPerumnasApron(point, margin) {
   return (inside?edgeDistance:-edgeDistance)+margin>=0;
 }
 
+function onPerumnasApron(point, margin) {
+  if (!atPerumnasRoundabout(point,80)) return false;
+  const {center,rx,rz,apron}=perumnasRoundabout;
+  const x=point.x-center.x, z=point.z-center.z;
+  if (Math.hypot(x/(rx+Math.max(0,-margin)),z/(rz+Math.max(0,-margin)))<1) return false;
+  return inPaving(x,z,apron,margin);
+}
+
 export function drivableSurface(point, extra = 0) {
   let best = null;
-  for (const road of loopRoads) {
+  for(const {road,halfWidth,minX,maxX,minZ,maxZ} of drivingBounds) {
+    const pad=halfWidth+extra;
+    if(point.x<minX-pad || point.x>maxX+pad || point.z<minZ-pad || point.z>maxZ+pad) continue;
+    if(road.frontage && best?.road.arterial && frontageOffset(point.z)<=arterialWidth/2) continue;
     const nearest = projectOnRoad(road, point);
     if (nearest.distance > roadWidth(road,nearest.s)/2 + extra) continue;
     const dy = Number.isFinite(point.y) ? Math.abs(point.y-nearest.y) : 0;
@@ -255,11 +516,15 @@ export function drivableSurface(point, extra = 0) {
     const score = nearest.distance + dy*2.4;
     if (!best || score < best.score) best = { ...nearest, score };
   }
-  if (best || !onPerumnasApron(point,extra)) return best;
-  const outbound=projectOnRoad(roadById['loop-1'],point);
-  const inbound=projectOnRoad(roadById['loop-26'],point);
-  const nearest=outbound.distance<inbound.distance?outbound:inbound;
-  return {...nearest,y:0,score:nearest.distance};
+  if (best || Math.abs(point.y??0)>3.1) return best;
+  const junction=atPerumnasJunction(point,76) &&
+    inPaving(point.x,point.z,perumnasJunction.outline,extra);
+  const {center,islandRadius}=novotelRoundabout;
+  const ring=atNovotelRoundabout(point,extra) &&
+    Math.hypot(point.x-center.x,point.z-center.z)>=islandRadius+Math.max(0,-extra);
+  if (!junction && !ring && !onPerumnasApron(point,extra)) return null;
+  const nearest=closestLoop(point);
+  return {...nearest,y:ring?center.y:0,score:nearest.distance};
 }
 
 export function legacyRoute(from, to, via = []) {
@@ -337,14 +602,38 @@ export const panoramaPoints=annotatedLoop.map((mark,index)=>{
   const approach=roadPose(before,before.length);
   const heading=edge.yaw+wrapAngle(approach.yaw-edge.yaw)*.5;
   const side=(rawLabel.z-point.z)*Math.cos(heading)-(rawLabel.x-point.x)*Math.sin(heading)<0?-1:1;
-  const offset=side*(road.width*.5+.85);
-  const camera = mark.no===1 ? {
-    ...positions([photoPixel([800,137.5,1.72])])[0], yaw: -.20, lift: 2.8,
-  } : {
+  const offset=side*(road.arterial?1.9:road.width*.5+.85);
+  const camera = {
     x:point.x-Math.sin(heading)*offset,y:point.y+1.72,z:point.z+Math.cos(heading)*offset,
-    yaw:heading-side*.29,
+    yaw:heading-side*(road.arterial?.045:.29),
   };
-  return {no:mark.no,area:mark.area,road:road.id,side,point,label:rawLabel,camera};
+  if (mark.no===1) Object.assign(camera,positions([photoPixel([800,137.5,1.72])])[0],{yaw:-.20,lift:2.8});
+  if (mark.no===2) Object.assign(camera,positions([photoPixel([766,143.4,1.72])])[0],{yaw:-2.965,lift:-.72});
+  const result={no:mark.no,area:mark.area,road:road.id,side,point,label:rawLabel,camera};
+  if (mark.no===2) {
+    const approach=boulevardSection(perumnasTower.x+10.7);
+    const gateStation=projectOnRoad(road,arterialSection(sundaneseGate.z).east).s;
+    result.views = [
+      {name:'Taman',camera},
+      {name:'Menara',camera:{x:approach.x,y:1.72,z:approach.south-1.8,yaw:-2.83,lift:3.6}},
+      {name:'Pertigaan',camera:{...positions([photoPixel([722,133.1,1.72])])[0],yaw:3.073,lift:5.2}},
+      {name:'Arteri',camera:{...roadPose(road,91,-2.05),y:1.82,lift:2.7}},
+      {name:'Gapura',camera:{...roadPose(road,gateStation-24,-1.9),y:1.82,lift:2.6}},
+    ];
+  }
+  if (mark.no===3) {
+    const approach=roadById['loop-2'];
+    const near=arterialSection(novotelRoundabout.center.z-52).east;
+    const overview=roadPose(approach,projectOnRoad(approach,near).s,-1.9);
+    const close=roadPose(road,12,-1.85);
+    Object.assign(camera,{...overview,y:point.y+1.72,yaw:2.51,lift:6.3});
+    result.views=[
+      {name:'Novotel',camera},
+      {name:'Monumen',camera:{...close,y:close.y+1.92,
+        yaw:Math.atan2(novotelRoundabout.center.z-close.z,novotelRoundabout.center.x-close.x)-.08,lift:6.7}},
+    ];
+  }
+  return result;
 });
 
 export function closestLoop(point) {

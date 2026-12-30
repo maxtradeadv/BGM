@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { clock, fleet, initialTraffic, mission, point, stepTraffic, upgradeSession } from './mission.js';
+import { clock, fleet, initialTraffic, mission, point, roadLayout, stepTraffic, trailerAngle, upgradeSession } from './mission.js';
 import { barrierMesh, createScene, vehicle } from './scene.js';
 import { freeRoad, guideContact, localPoint, dropPath, pushTarget } from './cone-operations.js';
 import { drivableSurface, panoramaPoints, roadById, roadPose } from './corridor.js';
@@ -29,6 +29,7 @@ const look = new T.Vector3();
 const sunFocus = new T.Vector3();
 let snapCamera=true;
 let selectedPanorama=null;
+let panoramaView=null;
 function worldPosition(vector, p, lift = 0) {
   vector.set(p.x, (p.y ?? 0)+lift, p.z);
 }
@@ -55,7 +56,7 @@ function readSave() {
 }
 
 function newSession(model) {
-  return { version: 3, mission: mission.id, model, driver: { ...previewPose, speed: 0 },
+  return { version: 3, roadLayout, mission: mission.id, model, driver: { ...previewPose, speed: 0 },
     live: initialTraffic(), reference: initialTraffic(), cones: [], view: 'chase',
     weatherSeed: Math.floor(Math.random() * 0x100000000) };
 }
@@ -330,7 +331,7 @@ function drawTraffic(traffic, lamp) {
     if (Math.hypot(pose.x-camera.position.x,pose.z-camera.position.z) > 210) continue;
     active.add(car.id);
     if (!cars.has(car.id)) {
-      const mesh = vehicle(car.type, palette[car.id % palette.length]);
+      const mesh = vehicle(car.type, palette[car.id % palette.length],false,car.id);
       setVehicleShadows(mesh);
       scene.add(mesh);
       cars.set(car.id, mesh);
@@ -339,6 +340,10 @@ function drawTraffic(traffic, lamp) {
     worldPosition(mesh.position,pose,.025);
     mesh.rotation.set(0,-pose.yaw,0);
     mesh.userData.lights.visible = lamp > .15;
+    if(mesh.userData.trailer){
+      mesh.userData.trailer.rotation.y=trailerAngle(car,pose);
+      mesh.userData.trailerLights.visible=mesh.userData.lights.visible;
+    }
   }
   for (const [id, mesh] of cars) {
     if (!active.has(id)) {
@@ -349,8 +354,8 @@ function drawTraffic(traffic, lamp) {
 }
 
 const drawMap = createMinimap(get('map'));
-function openMap(open) {
-  if (!open) selectPanorama(null);
+function openMap(open,{keepPanorama=false}={}) {
+  if (!open && !keepPanorama) selectPanorama(null);
   get('map-legend').hidden = !open;
   get('map-toggle').setAttribute('aria-expanded',open);
 }
@@ -358,6 +363,25 @@ function openMap(open) {
 get('map-toggle').onclick = () => openMap(get('map-legend').hidden);
 function selectPanorama(p) {
   selectedPanorama=p;
+  panoramaView=p?.views?.[0]??null;
+  const views=get('map-views');
+  views.replaceChildren();
+  views.hidden=!p?.views;
+  for (const view of p?.views??[]) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=view.name;
+    button.setAttribute('aria-pressed',String(view===panoramaView));
+    button.onclick=()=>{
+      panoramaView=view;
+      views.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+      get('map-detail').textContent=`#${p.no} · ${view.name}`;
+      snapCamera=true;
+      openMap(false,{keepPanorama:true});
+      get('map-toggle').focus();
+    };
+    views.append(button);
+  }
   keys.clear();
   snapCamera=true;
   get('map-detail').textContent=p?`#${p.no} · ${p.area}`:'Pilih nomor untuk lihat sudut 3D';
@@ -391,9 +415,9 @@ function updateHud() {
     live.wait.reduce((sum, lane) => sum + lane.length, 0);
   get('coins').textContent = Math.floor(Math.max(0, reference.delay - live.delay) / 15);
   drawMap(driver,live.cars,cones,!get('map-legend').hidden,selectedPanorama);
-  const nearest=panoramaPoints.reduce((a,b)=>
+  const nearest=selectedPanorama??panoramaPoints.reduce((a,b)=>
     Math.hypot(a.point.x-driver.x,a.point.z-driver.z)<=Math.hypot(b.point.x-driver.x,b.point.z-driver.z)?a:b);
-  get('location-name').textContent=`#${nearest.no} · ${nearest.area}`;
+  get('location-name').textContent=`#${nearest.no} · ${panoramaView?.name??nearest.area}`;
 }
 
 buildPlayer();
@@ -450,12 +474,13 @@ renderer.setAnimationLoop(now => {
     movingCone.rotation.set(0, -(job.end?.yaw ?? job.start.yaw ?? p.yaw),
       job.action === 'move' ? 0 : .19 * Math.sin(Math.PI * progress));
   }
+  const panoramaCamera=panoramaView?.camera??selectedPanorama?.camera;
   if (!running) {
     worldPosition(cameraGoal,localPoint(display,-13,-3.1),4.0);
     worldPosition(target,localPoint(display,24,-1.8),1.7);
-  } else if (selectedPanorama) {
-    worldPosition(cameraGoal,selectedPanorama.camera);
-    worldPosition(target,localPoint(selectedPanorama.camera,30,0),selectedPanorama.camera.lift??-.33);
+  } else if (panoramaCamera) {
+    worldPosition(cameraGoal,panoramaCamera);
+    worldPosition(target,localPoint(panoramaCamera,30,0),panoramaCamera.lift??-.33);
   } else if (session.view === 'map') {
     worldPosition(cameraGoal,localPoint(p,-13,19),23);
     worldPosition(target,localPoint(p,7,0));
@@ -474,7 +499,9 @@ renderer.setAnimationLoop(now => {
   const cityMinutes = mission.startMinute + session.live.time * mission.clockRate / 60;
   const weather = running ? skyAt(cityMinutes, session.weatherSeed) :
     { daylight: .18, warm: .10, cloud: .9, rain: .82, wet: 1, minute: 1110 };
-  worldPosition(sunFocus,selectedPanorama?.point??localPoint(display,8,0));
+  const focus=selectedPanorama?.views?localPoint(panoramaCamera,19,0):
+    selectedPanorama?.point??localPoint(display,8,0);
+  worldPosition(sunFocus,focus);
   const lamp = corridor.update(dt, camera, weather, sunFocus);
   player.userData.lights.visible = lamp > .15;
   drawTraffic(running ? session.live : previewTraffic, lamp);
