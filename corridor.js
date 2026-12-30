@@ -625,12 +625,12 @@ export const panoramaPoints=annotatedLoop.map((mark,index)=>{
     const approach=roadById['loop-2'];
     const near=arterialSection(novotelRoundabout.center.z-52).east;
     const overview=roadPose(approach,projectOnRoad(approach,near).s,-1.9);
-    const close=roadPose(road,12,-1.85);
+    const close=roadPose(road,12,-5.9);
     Object.assign(camera,{...overview,y:point.y+1.72,yaw:2.51,lift:6.3});
     result.views=[
       {name:'Novotel',camera},
       {name:'Monumen',camera:{...close,y:close.y+1.92,
-        yaw:Math.atan2(novotelRoundabout.center.z-close.z,novotelRoundabout.center.x-close.x)-.08,lift:6.7}},
+        yaw:Math.atan2(novotelRoundabout.center.z-close.z,novotelRoundabout.center.x-close.x)-.08,lift:8.6}},
     ];
   }
   return result;

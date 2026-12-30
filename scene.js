@@ -2,7 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barrier } from './mission.js';
-import { arterialFrontageClearance, arterialSpacing, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, junctionById, network, outsideArterial, perumnasJunction, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
+import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
 import { addAtmosphere, wetReflection } from './atmosphere.js';
 import { buildArterialMedian, buildSundaneseGate } from './arterial.js';
 import { buildPerumnasBoulevard } from './boulevard.js';
@@ -234,8 +234,8 @@ const wallColors = [0xb0a595, 0x8c846e, 0x7a9788, 0xb29f88, 0xbbbcaf, 0xa37760];
 const shopNames = ['WARUNG NASI', 'BENGKEL MOTOR', 'TOKO SEMBAKO', 'SOTO AYAM', 'APOTEK', 'FOTOKOPI'];
 const awningColors = [0x2c6279, 0x883c36, 0x756344, 0x536d45];
 
-function shop(group, night, x, side, i, random, frontage) {
-  const h = (frontage ? 7 : 4.7) + random() * 4;
+function shop(group, night, x, side, i, random, frontage, streetStalls=false) {
+  const h = streetStalls?3.15+random()*1.75:(frontage?7:4.7)+random()*4;
   const w = frontage ? 6.2 : 6.9;
   const z = (frontage ? 10.3 : 13.7) * side;
   const ground = -.07;
@@ -334,12 +334,13 @@ function buildBuildings(structure, night, road, random) {
     const frontage=road.arterial?arterialFrontageClearance(p.z):0;
     const lot = roadPose(road,s,side*((road.district==='town' ? (road.arterial?12.8:11) : 22)+frontage));
     const clearance=road.district==='town'?4.25:10.5;
-    if (atPerumnasRoundabout(lot,72) || atPerumnasJunction(lot,47) || atPerumnasBoulevard(lot,3) ||
+    if (atPerumnasRoundabout(lot,72) || atPerumnasJunction(lot,47) || atPerumnasBoulevard(lot,3) || atNovotelRoundabout(lot,45) ||
       inArterialReserve(lot,clearance) || drivableSurface(lot,road.arterial?clearance:5.8)) continue;
     const anchor=road.arterial && road.district==='town'?roadPose(road,s,side*(2.5+frontage)):p;
     const frame = roadsideFrame(structure,anchor);
     if (road.district === 'town') {
-      shop(frame,roadsideFrame(night,anchor),0,side,Math.floor(s/8.8),random,true);
+      shop(frame,roadsideFrame(night,anchor),0,side,Math.floor(s/8.8),random,true,
+        road.id==='loop-2' || road.id==='loop-23');
       continue;
     }
     box(frame,0xa6aeab,0,3.3,side*23,23,6.6,18);
@@ -685,7 +686,8 @@ function cornerIsland(parent, first, second) {
 }
 
 function buildPhotoLandmarks(structure) {
-  const hotel=roadsideFrame(structure,outsideArterial(roadPose(roadById['novotel-west'],15,-21),16));
+  const c=novotelRoundabout.center;
+  const hotel=roadsideFrame(structure,outsideArterial({x:c.x-68,z:c.z+77,y:0,yaw:-1.78},18));
   box(hotel,0xe5e0d4,0,5.7,0,27,11.4,12);
   for (let i=-4;i<=4;i++) for (const y of [2.2,5.4,8.7]) {
     box(hotel,0x59707a,i*2.7,y,6.04,2.13,1.67,.12);
@@ -1284,7 +1286,16 @@ export function createScene() {
       structure.add(new T.Mesh(lines,material(0xd4d0bd)));
     }
     for (const side of [-1,1]) {
-      if (!perumnas && road.length>36) ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+      if (!perumnas && road.length>36 && !road.arterial) ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+      if(road.arterial) {
+        let start=6;
+        for(let s=6;s<road.length-6;s+=3){
+          if(!atNovotelRoundabout(roadPose(road,s),7)) continue;
+          if(s>start+3) ribbon(structure,road,start,s,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+          start=s+3;
+        }
+        if(road.length-6>start+3) ribbon(structure,road,start,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+      }
       if (road.frontage || road.arterial && (side>0 || road.id==='loop-2' || road.id==='loop-23')) continue;
       if (road.district === 'town' || road.district === 'industrial') {
         const start=road.id==='loop-1'?60:road.id==='loop-2'?46:5;
@@ -1346,7 +1357,9 @@ export function createScene() {
     'arteri-south','sandiego-north','permata','permata-toyota'];
   const signNames=['Perumnas · Lebak Sari','Novotel Karawang','Jembatan BDAMI','Pertigaan Tol',
     'Sedana Golf','Keluaran Tol','Rolling Hills','San Diego Hills','Bundaran KIIC','Toyota Engine P#3'];
-  signRoads.forEach((id,i) => checkpointSign(structure,signNames[i],roadById[id],[0,5,6,8,9].includes(i)));
+  signRoads.forEach((id,i) => {
+    if(id!=='bdami') checkpointSign(structure,signNames[i],roadById[id],[0,5,6,8,9].includes(i));
+  });
   buildLandmarks(structure);
   buildRollingGardens(structure);
   buildPhotoLandmarks(structure);
