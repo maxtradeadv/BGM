@@ -28,13 +28,16 @@
         </button>
       </div>
       <aside id="map-panel" class="map">
-        <button id="map-toggle" aria-expanded="false" aria-controls="map-legend" title="M · Lihat rute">
-          <canvas id="map" width="320" height="302" aria-label="Peta koridor Karawang"></canvas>
-          <span><small id="location-name"></small><small aria-hidden="true">M</small></span>
-        </button>
+        <canvas id="map" width="320" height="302" aria-label="Peta koridor Karawang. Klik titik atau jalan untuk membuka panorama."></canvas>
+        <div class="map-footer">
+          <button id="map-toggle" aria-expanded="false" aria-controls="map-legend" title="M · Pilih titik panorama">
+            <span><small id="location-name"></small><small aria-hidden="true">M</small></span>
+          </button>
+          <button class="map-zoom" id="map-zoom-out" type="button" aria-label="Perkecil peta" title="Perkecil peta">−</button>
+          <button class="map-zoom" id="map-zoom-in" type="button" aria-label="Perbesar peta" title="Perbesar peta">+</button>
+        </div>
         <div id="map-legend" hidden>
-          <div id="map-detail" aria-live="polite">Pilih nomor untuk lihat sudut 3D</div>
-          <div id="map-views" aria-label="Sudut pandang" hidden></div>
+          <div id="map-detail">Pilih titik panorama</div>
           <div id="map-stops" aria-label="Titik panorama 1 sampai 26"></div>
           <small>Garis emas · loop kendaraan<br>Garis abu-biru · tol tertutup</small>
         </div>
@@ -54,6 +57,15 @@
         <small>WASD / panah · Spasi rem · Klik jalan untuk mouse-look</small>
       </div>
     </div>
+    <section id="panorama-controls" hidden aria-label="Kontrol panorama">
+      <div class="panorama-heading">
+        <div><strong id="panorama-name" role="status"></strong><small>Seret untuk melihat sekeliling</small></div>
+        <button id="panorama-exit" class="icon" aria-label="Keluar dari panorama" title="Esc · Kembali mengemudi">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div id="map-views" aria-label="Sudut pandang" hidden></div>
+    </section>
     <div class="drive" aria-label="Kontrol kemudi"><button data-key="a">←</button><button data-key="w">↑</button><button data-key="s">↓</button><button data-key="d">→</button></div>
   </section>
 </main>

@@ -30,6 +30,8 @@ const sunFocus = new T.Vector3();
 let snapCamera=true;
 let selectedPanorama=null;
 let panoramaView=null;
+let panoramaYaw=0;
+let panoramaPitch=0;
 function worldPosition(vector, p, lift = 0) {
   vector.set(p.x, (p.y ?? 0)+lift, p.z);
 }
@@ -133,6 +135,7 @@ function openTools(open) {
 }
 
 function setCamera() {
+  if (selectedPanorama) selectPanorama(null);
   session.view = session.view === 'map' ? 'chase' : 'map';
   if (session.view === 'map' && document.pointerLockElement) document.exitPointerLock();
   snapCamera = true;
@@ -161,6 +164,7 @@ function start(saved) {
   orbitYaw = orbitPitch = 0;
   openTools(false);
   setMode('drive');
+  selectPanorama(null);
   openMap(false);
   updateHud();
 }
@@ -184,7 +188,14 @@ document.querySelectorAll('[data-mode]').forEach(button => {
 get('camera').onclick = setCamera;
 get('tools').onclick = () => openTools(get('toolbox').hidden);
 renderer.domElement.addEventListener('pointerdown', event => {
-  if (!running || selectedPanorama || session.view!=='chase' || event.button!==0) return;
+  if (!running || !event.isPrimary || event.button!==0) return;
+  if (selectedPanorama) {
+    renderer.domElement.setPointerCapture(event.pointerId);
+    dragPosition = {id:event.pointerId,x:event.clientX,y:event.clientY};
+    world.classList.add('is-dragging');
+    return;
+  }
+  if (session.view!=='chase') return;
   openTools(false);
   if (event.pointerType === 'mouse' && renderer.domElement.requestPointerLock) {
     try {
@@ -193,16 +204,37 @@ renderer.domElement.addEventListener('pointerdown', event => {
       // Drag still works when pointer lock is unavailable.
     }
   } else renderer.domElement.setPointerCapture(event.pointerId);
-  dragPosition = { x: event.clientX, y: event.clientY };
+  dragPosition = {id:event.pointerId,x:event.clientX,y:event.clientY};
 });
-addEventListener('pointerup', () => { dragPosition = null; });
-addEventListener('pointercancel', () => { dragPosition = null; });
+function clearLookDrag(event) {
+  if(event && event.pointerId!==dragPosition?.id) return;
+  const id=dragPosition?.id;
+  dragPosition=null;
+  world.classList.remove('is-dragging');
+  if(id!=null && renderer.domElement.hasPointerCapture(id)) renderer.domElement.releasePointerCapture(id);
+}
+addEventListener('pointerup',clearLookDrag);
+addEventListener('pointercancel',clearLookDrag);
+renderer.domElement.addEventListener('lostpointercapture',clearLookDrag);
+function turnPanorama(yaw,pitch) {
+  panoramaYaw += yaw;
+  panoramaPitch = T.MathUtils.clamp(panoramaPitch+pitch,-1.45,1.45);
+  snapCamera=true;
+}
 addEventListener('pointermove', event => {
+  if (!running) return;
+  const dragging=event.pointerId===dragPosition?.id;
+  if (selectedPanorama) {
+    if (!dragging) return;
+    turnPanorama((dragPosition.x-event.clientX)*.006,(event.clientY-dragPosition.y)*.005);
+    dragPosition={id:event.pointerId,x:event.clientX,y:event.clientY};
+    return;
+  }
   const locked = document.pointerLockElement === renderer.domElement;
-  if (!running || selectedPanorama || session.view!=='chase' || (!locked && !dragPosition)) return;
+  if (session.view!=='chase' || (!locked && !dragging)) return;
   const dx = locked ? event.movementX : event.clientX - dragPosition.x;
   const dy = locked ? event.movementY : event.clientY - dragPosition.y;
-  dragPosition = { x: event.clientX, y: event.clientY };
+  dragPosition = {id:event.pointerId,x:event.clientX,y:event.clientY};
   orbitYaw += dx * .003;
   orbitPitch = T.MathUtils.clamp(orbitPitch + dy * .0025, -.27, .75);
 });
@@ -211,6 +243,7 @@ get('save').onclick = () => {
   try {
     localStorage.setItem(saveKey, JSON.stringify(session));
     running = false;
+    selectPanorama(null);
     if (document.pointerLockElement) document.exitPointerLock();
     snapCamera = true;
     clearTraffic();
@@ -228,9 +261,14 @@ get('save').onclick = () => {
 
 const shortcuts = { '0': 'drive', '1': 'place', '2': 'move', '3': 'take' };
 const driving = ['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright', ' '];
+const lookKeys={arrowleft:[-.12,0],arrowright:[.12,0],arrowup:[0,.11],arrowdown:[0,-.11]};
 addEventListener('keydown', event => {
   if (!running) return;
   const key = event.key.toLowerCase();
+  if (selectedPanorama && Object.hasOwn(lookKeys,key)) {
+    event.preventDefault();
+    turnPanorama(...lookKeys[key]);
+  }
   if (!selectedPanorama && driving.includes(key) && !(key === ' ' && event.target instanceof HTMLButtonElement)) {
     event.preventDefault();
     keys.add(key);
@@ -240,12 +278,13 @@ addEventListener('keydown', event => {
   if (!event.repeat && key === 'v') setCamera();
   if (!event.repeat && key === 'm') openMap(get('map-legend').hidden);
   if (!event.repeat && key === 'escape') {
+    if(selectedPanorama) exitPanorama();
     openTools(false);
     openMap(false);
   }
 });
 addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { keys.clear(); clearLookDrag(); });
 document.querySelectorAll('[data-key]').forEach(button => {
   button.onpointerdown = event => {
     button.setPointerCapture(event.pointerId);
@@ -353,43 +392,142 @@ function drawTraffic(traffic, lamp) {
   }
 }
 
-const drawMap = createMinimap(get('map'));
-function openMap(open,{keepPanorama=false}={}) {
-  if (!open && !keepPanorama) selectPanorama(null);
-  get('map-legend').hidden = !open;
-  get('map-toggle').setAttribute('aria-expanded',open);
+const mapCanvas=get('map');
+const minimap=createMinimap(mapCanvas);
+const mapLegend=get('map-legend');
+const zoomIn=get('map-zoom-in');
+const zoomOut=get('map-zoom-out');
+let mapDrag=null;
+let suppressMapClick=false;
+
+function redrawMap() {
+  const {driver,live,cones}=session;
+  minimap.draw(driver,live.cars,cones,!mapLegend.hidden,selectedPanorama);
 }
 
-get('map-toggle').onclick = () => openMap(get('map-legend').hidden);
-function selectPanorama(p) {
-  selectedPanorama=p;
-  panoramaView=p?.views?.[0]??null;
+function openMap(open) {
+  mapLegend.hidden=!open;
+  get('map-toggle').setAttribute('aria-expanded',open);
+  if(open && document.pointerLockElement) document.exitPointerLock();
+  if(running) redrawMap();
+}
+
+function zoomMap(factor,event) {
+  minimap.zoomAt(factor,event);
+  zoomIn.disabled=!minimap.canZoomIn();
+  zoomOut.disabled=!minimap.canZoomOut();
+  redrawMap();
+}
+
+get('map-toggle').onclick=()=>openMap(mapLegend.hidden);
+zoomIn.onclick=()=>zoomMap(1.28);
+zoomOut.onclick=()=>zoomMap(1/1.28);
+zoomOut.disabled=true;
+mapCanvas.addEventListener('wheel',event=>{
+  if(!running || event.deltaY===0) return;
+  event.preventDefault();
+  zoomMap(event.deltaY<0?1.22:1/1.22,event);
+},{passive:false});
+mapCanvas.addEventListener('pointerdown',event=>{
+  if(!running || !event.isPrimary || event.button!==0) return;
+  suppressMapClick=false;
+  mapDrag={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+  mapCanvas.setPointerCapture(event.pointerId);
+});
+mapCanvas.addEventListener('pointermove',event=>{
+  if(event.pointerId!==mapDrag?.id) return;
+  const dx=event.clientX-mapDrag.x,dy=event.clientY-mapDrag.y;
+  if(!mapDrag.moved && Math.hypot(dx,dy)<5) return;
+  mapDrag={id:event.pointerId,x:event.clientX,y:event.clientY,moved:true};
+  suppressMapClick=true;
+  if(!minimap.canZoomOut()) return;
+  mapCanvas.classList.add('is-dragging');
+  minimap.pan(dx,dy);
+  redrawMap();
+});
+mapCanvas.addEventListener('lostpointercapture',event=>{
+  if(event.pointerId!==mapDrag?.id) return;
+  mapDrag=null;
+  mapCanvas.classList.remove('is-dragging');
+});
+mapCanvas.onclick=event=>{
+  if(!running || suppressMapClick) return;
+  const hit=minimap.pick(event,!mapLegend.hidden);
+  if(!hit) return;
+  if(hit.mark) {
+    openPanorama(hit.mark);
+    return;
+  }
+  const point=roadPose(hit.road,hit.s);
+  openPanorama({area:nearestPanorama(point).area,point,camera:{...point,y:point.y+1.72}});
+};
+
+function nearestPanorama(p) {
+  return panoramaPoints.reduce((a,b)=>
+    Math.hypot(a.point.x-p.x,a.point.z-p.z)<=Math.hypot(b.point.x-p.x,b.point.z-p.z)?a:b);
+}
+
+function panoramaLabel(mark,view) {
+  return `${mark.no==null?'':`#${mark.no} · `}${view?.name??mark.area}`;
+}
+
+function setPanoramaLook(view) {
+  panoramaView=view;
+  const anchor=view?.camera??selectedPanorama.camera;
+  panoramaYaw=0;
+  panoramaPitch=Math.atan2(anchor.lift??-.33,30);
+  get('panorama-name').textContent=panoramaLabel(selectedPanorama,view);
+  clearLookDrag();
+  snapCamera=true;
+}
+
+function selectPanorama(mark) {
+  selectedPanorama=mark;
   const views=get('map-views');
   views.replaceChildren();
-  views.hidden=!p?.views;
-  for (const view of p?.views??[]) {
+  const choices=mark?.views??[];
+  views.hidden=choices.length<2;
+  get('panorama-controls').hidden=!mark;
+  get('hud').classList.toggle('is-panoramic',Boolean(mark));
+  world.classList.toggle('panorama-active',Boolean(mark));
+  for(const [index,view] of choices.entries()) {
     const button=document.createElement('button');
     button.type='button';
     button.textContent=view.name;
-    button.setAttribute('aria-pressed',String(view===panoramaView));
+    button.setAttribute('aria-pressed',index===0);
     button.onclick=()=>{
-      panoramaView=view;
-      views.querySelectorAll('button').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-      get('map-detail').textContent=`#${p.no} · ${view.name}`;
-      snapCamera=true;
-      openMap(false,{keepPanorama:true});
-      get('map-toggle').focus();
+      setPanoramaLook(view);
+      for(const item of views.children) item.setAttribute('aria-pressed',item===button);
     };
     views.append(button);
   }
+  if(mark) {
+    if(document.pointerLockElement) document.exitPointerLock();
+    setPanoramaLook(choices[0]??null);
+  } else {
+    panoramaView=null;
+    clearLookDrag();
+    snapCamera=true;
+  }
   keys.clear();
-  snapCamera=true;
-  get('map-detail').textContent=p?`#${p.no} · ${p.area}`:'Pilih nomor untuk lihat sudut 3D';
-  get('map-stops').querySelectorAll('button').forEach(button=>{
-    button.setAttribute('aria-pressed',Number(button.dataset.panorama)===p?.no);
-  });
-  if (p && document.pointerLockElement) document.exitPointerLock();
+  for(const button of get('map-stops').children) {
+    button.setAttribute('aria-pressed',Number(button.dataset.panorama)===mark?.no);
+  }
+  if(running) redrawMap();
 }
+
+function openPanorama(mark) {
+  openTools(false);
+  openMap(false);
+  selectPanorama(mark);
+  get('panorama-exit').focus({preventScroll:true});
+}
+
+function exitPanorama() {
+  selectPanorama(null);
+  get('map-toggle').focus({preventScroll:true});
+}
+get('panorama-exit').onclick=exitPanorama;
 
 for (const mark of panoramaPoints) {
   const button=document.createElement('button');
@@ -399,7 +537,7 @@ for (const mark of panoramaPoints) {
   button.title=mark.area;
   button.setAttribute('aria-label',`Panorama ${mark.no} · ${mark.area}`);
   button.setAttribute('aria-pressed','false');
-  button.onclick=()=>selectPanorama(selectedPanorama===mark?null:mark);
+  button.onclick=()=>openPanorama(mark);
   get('map-stops').append(button);
 }
 
@@ -414,10 +552,9 @@ function updateHud() {
   get('queue').textContent = live.cars.filter(car => car.speed < 2).length +
     live.wait.reduce((sum, lane) => sum + lane.length, 0);
   get('coins').textContent = Math.floor(Math.max(0, reference.delay - live.delay) / 15);
-  drawMap(driver,live.cars,cones,!get('map-legend').hidden,selectedPanorama);
-  const nearest=selectedPanorama??panoramaPoints.reduce((a,b)=>
-    Math.hypot(a.point.x-driver.x,a.point.z-driver.z)<=Math.hypot(b.point.x-driver.x,b.point.z-driver.z)?a:b);
-  get('location-name').textContent=`#${nearest.no} · ${panoramaView?.name??nearest.area}`;
+  redrawMap();
+  const nearest=selectedPanorama??nearestPanorama(driver);
+  get('location-name').textContent=panoramaLabel(nearest,panoramaView);
 }
 
 buildPlayer();
@@ -480,7 +617,10 @@ renderer.setAnimationLoop(now => {
     worldPosition(target,localPoint(display,24,-1.8),1.7);
   } else if (panoramaCamera) {
     worldPosition(cameraGoal,panoramaCamera);
-    worldPosition(target,localPoint(panoramaCamera,30,0),panoramaCamera.lift??-.33);
+    const yaw=panoramaCamera.yaw+panoramaYaw;
+    const distance=30*Math.cos(panoramaPitch);
+    target.set(panoramaCamera.x+Math.cos(yaw)*distance,panoramaCamera.y+30*Math.sin(panoramaPitch),
+      panoramaCamera.z+Math.sin(yaw)*distance);
   } else if (session.view === 'map') {
     worldPosition(cameraGoal,localPoint(p,-13,19),23);
     worldPosition(target,localPoint(p,7,0));
@@ -499,8 +639,7 @@ renderer.setAnimationLoop(now => {
   const cityMinutes = mission.startMinute + session.live.time * mission.clockRate / 60;
   const weather = running ? skyAt(cityMinutes, session.weatherSeed) :
     { daylight: .18, warm: .10, cloud: .9, rain: .82, wet: 1, minute: 1110 };
-  const focus=selectedPanorama?.views?localPoint(panoramaCamera,19,0):
-    selectedPanorama?.point??localPoint(display,8,0);
+  const focus=panoramaCamera?localPoint({...panoramaCamera,yaw:panoramaCamera.yaw+panoramaYaw},19,0):localPoint(display,8,0);
   worldPosition(sunFocus,focus);
   const lamp = corridor.update(dt, camera, weather, sunFocus);
   player.userData.lights.visible = lamp > .15;

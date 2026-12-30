@@ -4,6 +4,8 @@ body{margin:0}
 [hidden]{display:none!important}
 #app,#world{position:fixed;inset:0;overflow:hidden}
 #world canvas{display:block;width:100%;height:100%;touch-action:none}
+#world.panorama-active canvas{cursor:grab}
+#world.panorama-active.is-dragging canvas{cursor:grabbing}
 .brand{position:absolute;top:25px;left:30px;display:flex;align-items:center;gap:12px;font-size:13px;font-weight:800;letter-spacing:.13em;text-shadow:0 2px 8px #19221a}
 .mark{display:grid;place-items:center;width:34px;height:34px;background:var(--amber);color:#20251c;text-shadow:none;font-size:21px}
 .menu{position:absolute;top:50%;left:clamp(24px,7vw,112px);transform:translateY(-46%);width:min(455px,calc(100% - 48px));padding:30px 32px;background:var(--panel);border:1px solid #d7d6bf31;border-left:4px solid var(--amber);box-shadow:0 24px 70px #14191158}
@@ -30,7 +32,7 @@ button.primary{display:flex;justify-content:space-between;min-width:144px}
   z-index:1;
   top:24px;
   right:26px;
-  width:212px;
+  width:186px;
   border-radius:18px;
   padding:10px;
   display:grid;
@@ -78,22 +80,42 @@ button.primary{display:flex;justify-content:space-between;min-width:144px}
   .drive button{padding:4px 8px;min-height:36px;border-radius:8px}
 }
 .map{position:relative;pointer-events:auto;overflow:visible}
-#map-toggle{display:block;width:100%;padding:0;border:0;border-radius:inherit;background:transparent;text-align:left;overflow:hidden}
+.map-footer{display:flex;align-items:stretch}
+#map-toggle{display:block;flex:1;min-width:0;min-height:32px;padding:0;border:0;border-radius:0 0 0 10px;background:transparent;text-align:left;overflow:hidden}
 #map-toggle:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
-#map-toggle canvas{height:auto;aspect-ratio:320/302}
+#map{aspect-ratio:320/302;cursor:pointer;touch-action:none;border-radius:11px 11px 0 0}
+#map.is-dragging{cursor:grabbing}
+.map-zoom{width:30px;min-height:32px;padding:0;border:0;border-left:1px solid #d8dac026;background:transparent;font-size:17px;line-height:1}
+.map-zoom:last-child{border-bottom-right-radius:10px}
+.map-zoom:disabled{opacity:.4;cursor:default}
+.map-zoom:hover:not(:disabled){background:#d8dac019}
 #map-toggle span{display:flex;justify-content:space-between;align-items:center;gap:4px}
-#map-toggle small{min-width:0}
+#map-toggle small{min-width:0;padding-block:4px}
+#location-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #map-toggle small:last-child{color:var(--amber)}
 #map-legend{
   position:absolute;top:0;right:calc(100% + 8px);width:max-content;max-width:calc(100vw - 165px);
   z-index:2;border:1px solid #d8dac03b;border-radius:13px;padding:9px 11px;background:#111b16f5
 }
 #map-detail{font-size:11px;color:#f4efd9;margin-bottom:8px;max-width:17ch}
-#map-views:not([hidden]){display:grid;grid-template-columns:repeat(2,1fr);gap:3px;margin-bottom:8px}
-#map-views button{font-size:10px;min-height:30px;padding:4px 6px;border-radius:6px}
 #map-stops{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
 #map-stops button{font-size:9px;font-variant-numeric:tabular-nums;min-height:24px;padding:3px 4px;border-radius:5px}
 #map-legend small{padding:7px 0 0;font-size:8px}
 @media(max-width:390px){#map-stops{grid-template-columns:repeat(4,1fr)}}
 
-@media(min-width:760px){.hud-corner:has(#map-toggle[aria-expanded="true"]){width:min(30vw,320px)}}
+
+#panorama-controls{
+  position:absolute;bottom:20px;left:20px;z-index:2;width:max-content;max-width:calc(100% - 40px);
+  padding:8px 10px;background:#111b16ed;border:1px solid #d8dac03b;border-radius:14px;
+  box-shadow:0 8px 24px #070c084d;
+}
+.panorama-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.panorama-heading strong,.panorama-heading small{display:block;line-height:1.35}
+.panorama-heading strong{font-size:13px}
+.panorama-heading small{font-size:10px;color:#d1d6c6}
+#panorama-exit{flex-shrink:0;width:34px;height:34px;min-height:34px;padding:5px}
+#panorama-exit svg{width:18px;height:18px}
+#map-views:not([hidden]){display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+#map-views button{font-size:11px;min-height:32px;padding:3px 8px;border-radius:7px}
+#hud.is-panoramic .drive{display:none}
+@media(max-width:650px){#panorama-controls{bottom:12px;left:12px;max-width:calc(100% - 24px)}}
