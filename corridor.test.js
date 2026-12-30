@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, boulevardSection, drivableSurface, fieldRoute, inArterialReserve, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasRoundabout, perumnasTower, roadById, roadPose, sundaneseGate } from './corridor.js';
+import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasRoundabout, perumnasTower, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, sundaneseGate } from './corridor.js';
 import { containerDimensions } from './mission.js';
 
 test('the annotated route is a continuous driveable loop including 26 to 1',()=>{
@@ -87,8 +87,31 @@ test('both main carriageways have two usable lanes and a continuous low median',
     assert.equal(drivableSurface(median),null);
     assert.ok(inArterialReserve(median,8));
     const [strip]=arterialPlanting(z);
-    assert.ok(Math.abs((strip.east-strip.west)/xScale-arterialMedianWidth)<.01);
+    if(z>=bdamiWorks.opening-2 && z<=bdamiWorks.closing+2) assert.equal(strip,null);
+    else assert.ok(Math.abs((strip.east-strip.west)/xScale-arterialMedianWidth)<.01);
   }
+});
+
+test('BDAMI carries three tight lanes each way while the new brick deck stays closed',()=>{
+  assert.equal(bdamiLaneBlend(bdamiWorks.laneStart),0);
+  assert.equal(bdamiLaneBlend(bdamiWorks.laneEnd),0);
+  for(const z of [-26,6,44]){
+    assert.equal(bdamiLaneBlend(z),1);
+    for(const southbound of [true,false]){
+      const {road,s}=bdamiApproach(z,southbound);
+      for(const offset of [-bdamiWorks.laneSpacing,0,bdamiWorks.laneSpacing]){
+        assert.equal(drivableSurface(roadPose(road,s,offset)).road.id,road.id);
+      }
+    }
+    const {west,xScale}=arterialSection(z);
+    const construction={x:west.x-(arterialWidth/2+bdamiWorks.outerGap+4)*xScale,z,y:west.y};
+    assert.ok(inBdamiWorks(construction));
+    assert.equal(drivableSurface(construction),null);
+  }
+  const views=panoramaPoints[3].views;
+  assert.deepEqual(views.map(view=>view.name),['Ke KIIC','Ke Novotel']);
+  assert.ok(Math.cos(views[0].camera.yaw-views[1].camera.yaw)<-.95);
+  assert.ok(views.every(view=>drivableSurface(view.camera)));
 });
 
 test('the circular Novotel roundabout has room for a full turn with a container trailer',()=>{
@@ -113,6 +136,29 @@ test('the circular Novotel roundabout has room for a full turn with a container 
       }
     }
   }
+});
+
+test('the shorter Novotel and BDAMI approaches run straight into wider roundabout entries',()=>{
+  for(const id of ['loop-2','loop-3']) {
+    assert.ok(Math.abs(roadById[id].length/previousLoopById[id].length-2/3)<.025,id);
+  }
+  const {center,approachNorth,approachSouth}=novotelRoundabout;
+  for(const [start,end] of [[approachNorth-83,approachNorth-8],[approachSouth+8,180]]){
+    for(const side of ['east','west']) {
+      const a=arterialSection(start)[side],b=arterialSection(end)[side];
+      for(let z=start+5;z<end;z+=5) {
+        const expected=a.x+(b.x-a.x)*(z-start)/(end-start);
+        assert.ok(Math.abs(arterialSection(z)[side].x-expected)<.05);
+      }
+    }
+  }
+  for(const [id,z] of [['loop-2',center.z-42],['loop-3',center.z+39]]){
+    const road=roadById[id];
+    const {s}=projectOnRoad(road,arterialSection(z).east);
+    assert.ok(roadWidth(road,s)>arterialWidth+3);
+    assert.ok(drivableSurface(roadPose(road,s,-6.5),-.15));
+  }
+  assert.ok(panoramaPoints[2].views.every(({camera})=>drivableSurface(camera)));
 });
 
 test('frontage lanes split and rejoin, with planted strips under the outer gate piers',()=>{

@@ -2,9 +2,10 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barrier } from './mission.js';
-import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
+import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, bdamiLaneBlend, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, inBdamiWorks, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
 import { addAtmosphere, wetReflection } from './atmosphere.js';
 import { buildArterialMedian, buildSundaneseGate } from './arterial.js';
+import { buildBdamiBridge } from './bdami.js';
 import { buildPerumnasBoulevard } from './boulevard.js';
 import { buildNovotelRoundabout } from './novotel.js';
 import { buildTrafficVehicle } from './road-vehicles.js';
@@ -31,7 +32,8 @@ function stripGeometry(road, start, end, width, lateral = 0, lift = 0, planar = 
   for (let i=0; i<=count; i++) {
     const s = T.MathUtils.lerp(start,end,i/count);
     const half=(typeof width==='function'?width(s):width)/2;
-    for (const edge of [lateral-half,lateral+half]) {
+    const center=typeof lateral==='function'?lateral(s):lateral;
+    for (const edge of [center-half,center+half]) {
       const p = roadPose(road,s,edge);
       positions.push(...(planar ? [p.x,-p.z,0] : [p.x,p.y+lift,p.z]));
       uvs.push(s/4,edge/4);
@@ -234,8 +236,8 @@ const wallColors = [0xb0a595, 0x8c846e, 0x7a9788, 0xb29f88, 0xbbbcaf, 0xa37760];
 const shopNames = ['WARUNG NASI', 'BENGKEL MOTOR', 'TOKO SEMBAKO', 'SOTO AYAM', 'APOTEK', 'FOTOKOPI'];
 const awningColors = [0x2c6279, 0x883c36, 0x756344, 0x536d45];
 
-function shop(group, night, x, side, i, random, frontage, streetStalls=false) {
-  const h = streetStalls?3.15+random()*1.75:(frontage?7:4.7)+random()*4;
+function shop(group, night, x, side, i, random, frontage) {
+  const h = (frontage?7:4.7)+random()*4;
   const w = frontage ? 6.2 : 6.9;
   const z = (frontage ? 10.3 : 13.7) * side;
   const ground = -.07;
@@ -334,19 +336,67 @@ function buildBuildings(structure, night, road, random) {
     const frontage=road.arterial?arterialFrontageClearance(p.z):0;
     const lot = roadPose(road,s,side*((road.district==='town' ? (road.arterial?12.8:11) : 22)+frontage));
     const clearance=road.district==='town'?4.25:10.5;
-    if (atPerumnasRoundabout(lot,72) || atPerumnasJunction(lot,47) || atPerumnasBoulevard(lot,3) || atNovotelRoundabout(lot,45) ||
+    if (atPerumnasRoundabout(lot,72) || atPerumnasJunction(lot,47) || atPerumnasBoulevard(lot,3) || atNovotelRoundabout(lot,45) || inBdamiWorks(lot,6) ||
       inArterialReserve(lot,clearance) || drivableSurface(lot,road.arterial?clearance:5.8)) continue;
     const anchor=road.arterial && road.district==='town'?roadPose(road,s,side*(2.5+frontage)):p;
     const frame = roadsideFrame(structure,anchor);
     if (road.district === 'town') {
-      shop(frame,roadsideFrame(night,anchor),0,side,Math.floor(s/8.8),random,true,
-        road.id==='loop-2' || road.id==='loop-23');
+      shop(frame,roadsideFrame(night,anchor),0,side,Math.floor(s/8.8),random,true);
       continue;
     }
     box(frame,0xa6aeab,0,3.3,side*23,23,6.6,18);
     const roof = box(frame,0x5e6b6d,0,6.72,side*23,24,.55,19);
     roof.rotation.x = side*.07;
     box(frame,0x345358,0,2.1,side*13.88,19,2.3,.17);
+  }
+}
+
+// Group the shopfronts on the approaches and leave open verges along BDAMI.
+const roadsideStalls=[
+  ['loop-2',35,94,8],['loop-2',111,153,9],
+  ['loop-4',127,186,13],['loop-5',18,56,12],
+  ['loop-21',16,47,11],['loop-23',112,128,10],['loop-23',151,169,10],
+  ['loop-24',32,53,10],['loop-24',106,151,12],['loop-25',76,107,11],
+];
+const surveyedFrontage=new Set(['loop-1','loop-2','loop-3','loop-4','loop-5',
+  'loop-21','loop-22','loop-23','loop-24','loop-25','loop-26']);
+
+function buildRoadsideStalls(structure,night) {
+  const random=seededRandom(119);
+  const walls=[0x989787,0xb3aa93,0x777d68,0x9e967f];
+  const roofs=[0x85857a,0x777872,0xa09887,0x744d40];
+  const names=['WARUNG JAMU','WARUNG NASI','BENGKEL MOTOR','TOKO SEMBAKO','ES KELAPA'];
+  for (const [id,start,end,spacing] of roadsideStalls) {
+    const road=roadById[id];
+    for (let s=start;s<Math.min(road.length-15,end);s+=spacing) {
+      const axis=roadPose(road,s);
+      const frontage=road.arterial?arterialFrontageClearance(axis.z):0;
+      const offset=roadWidth(road,s)/2+frontage+5.9+random()*1.1;
+      const p=roadPose(road,s,-offset);
+      if (atPerumnasJunction(p,39) || atNovotelRoundabout(p,14) || inBdamiWorks(p,6) ||
+        inArterialReserve(p,3.1) || drivableSurface(p,3.3)) continue;
+      const i=Math.floor(random()*20);
+      const width=Math.min(spacing-1,5.3+random()*3.1);
+      const height=2.85+random()*.93;
+      const frame=roadsideFrame(structure,{...p,y:Math.min(p.y,.17)});
+      box(frame,0xa29c8b,0,.04,1.5,width+.38,.16,6.45);
+      box(frame,walls[i%walls.length],0,height/2,-.8,width,height,3.65);
+      box(frame,0x433e34,0,1.37,1.05,width*.84,2.23,.07);
+      box(frame,0x847257,-width*.18,.98,1.22,width*.48,.17,.54);
+      box(frame,awningColors[i%awningColors.length],width*.25,1.36,1.13,width*.29,2.29,.11);
+      box(frame,roofs[i%roofs.length],0,height+.10,-.87,width+.34,.17,4.14).rotation.x=.086;
+      const canopy=box(frame,roofs[(i+1)%roofs.length],0,2.46,2.12,width+.35,.10,2.35);
+      canopy.rotation.x=.11;
+      for(let rib=-width/2+.14;rib<width/2;rib+=.35) {
+        box(frame,roofs[i%roofs.length],rib,2.518,2.12,.039,.042,2.34).rotation.x=.11;
+      }
+      for(const x of [-width*.44,width*.44]) box(frame,0x7a776a,x,1.18,2.91,.087,2.33,.087);
+      const board=sign(frame,names[i%names.length],0,1.17,width*.76,
+        ['#785448','#326258','#8a463a','#475f63'][i%4],true);
+      board.position.y=2.77;
+      const lit=roadsideFrame(night,{...p,y:frame.position.y});
+      glow(lit,0xffcb91,0,2.31,1.55,width*.52,.064,.08);
+    }
   }
 }
 
@@ -363,7 +413,7 @@ function buildTrees(structure, wind, random) {
     for (let s=19; s<road.length-15; s+=spacing) {
       const side = road.arterial || random()>.46 ? -1 : 1;
       const p = roadPose(road,s,side*(road.width/2+2.9+random()*8));
-      if (atPerumnasRoundabout(p,55) || atPerumnasJunction(p,39) || atPerumnasBoulevard(p) || drivableSurface(p,2.6)) continue;
+      if (atPerumnasRoundabout(p,55) || atPerumnasJunction(p,39) || atPerumnasBoulevard(p) || inBdamiWorks(p,1) || drivableSurface(p,2.6)) continue;
       const base = p.y*.26-.12, h = 4.2+random()*5.6;
       const fork = new T.Vector3(p.x,base+h*.52,p.z);
       beam(structure,0x5a513d,new T.Vector3(p.x,base,p.z),fork,h*.062);
@@ -687,7 +737,7 @@ function cornerIsland(parent, first, second) {
 
 function buildPhotoLandmarks(structure) {
   const c=novotelRoundabout.center;
-  const hotel=roadsideFrame(structure,outsideArterial({x:c.x-68,z:c.z+77,y:0,yaw:-1.78},18));
+  const hotel=roadsideFrame(structure,outsideArterial({x:c.x-83,z:c.z+48,y:0,yaw:-1.78},18));
   box(hotel,0xe5e0d4,0,5.7,0,27,11.4,12);
   for (let i=-4;i<=4;i++) for (const y of [2.2,5.4,8.7]) {
     box(hotel,0x59707a,i*2.7,y,6.04,2.13,1.67,.12);
@@ -1253,7 +1303,7 @@ export function createScene() {
       const p = roadPose(road,s);
       const apron = new T.Mesh(junctionDeck,surface);
       apron.rotation.x = -Math.PI/2;
-      apron.scale.setScalar(s===0 && road.apron?road.apron/2:road.width/2);
+      apron.scale.setScalar(roadWidth(road,s)/2);
       apron.position.set(p.x,p.y-.006,p.z);
       structure.add(apron);
     }
@@ -1272,13 +1322,17 @@ export function createScene() {
     if (!road.oneWay || road.arterial) {
       // Build every dash into a single geometry rather than a draw per marking.
       const lines = new T.BufferGeometry(), vertices = [], indices = [];
-      const markings = road.lanePaint==='arterial'?[-road.width*.24,0,road.width*.24]:[0];
-      for (const line of markings) for (let s=road.apron?17:8;s<road.length-8;s+=10) {
-        const p=roadPose(road,s,line-.065), q=roadPose(road,s,line+.065);
-        const a=roadPose(road,s+3.8,line-.065), b=roadPose(road,s+3.8,line+.065);
-        const i=vertices.length/3;
-        for (const mark of [p,q,a,b]) vertices.push(mark.x,mark.y+.026,mark.z);
-        indices.push(i,i+1,i+2,i+1,i+3,i+2);
+      for (let s=road.apron?17:8;s<road.length-8;s+=10) {
+        const blend=road.arterial?bdamiLaneBlend(roadPose(road,s).z):0;
+        const markings=blend>.53?[-1.73*blend,1.73*blend]:
+          road.lanePaint==='arterial'?[-road.width*.24,0,road.width*.24]:[0];
+        for (const line of markings) {
+          const p=roadPose(road,s,line-.065), q=roadPose(road,s,line+.065);
+          const a=roadPose(road,s+3.8,line-.065), b=roadPose(road,s+3.8,line+.065);
+          const i=vertices.length/3;
+          for (const mark of [p,q,a,b]) vertices.push(mark.x,mark.y+.026,mark.z);
+          indices.push(i,i+1,i+2,i+1,i+3,i+2);
+        }
       }
       lines.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
       lines.setIndex(indices);
@@ -1288,13 +1342,14 @@ export function createScene() {
     for (const side of [-1,1]) {
       if (!perumnas && road.length>36 && !road.arterial) ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
       if(road.arterial) {
+        const edge=s=>side*(roadWidth(road,s)/2-.22);
         let start=6;
         for(let s=6;s<road.length-6;s+=3){
           if(!atNovotelRoundabout(roadPose(road,s),7)) continue;
-          if(s>start+3) ribbon(structure,road,start,s,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+          if(s>start+3) ribbon(structure,road,start,s,.105,0xd7d2c0,edge,.027);
           start=s+3;
         }
-        if(road.length-6>start+3) ribbon(structure,road,start,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+        if(road.length-6>start+3) ribbon(structure,road,start,road.length-6,.105,0xd7d2c0,edge,.027);
       }
       if (road.frontage || road.arterial && (side>0 || road.id==='loop-2' || road.id==='loop-23')) continue;
       if (road.district === 'town' || road.district === 'industrial') {
@@ -1307,13 +1362,15 @@ export function createScene() {
         } else if (end>start) ribbon(structure,road,start,end,1.3,0x867f71,side*(road.width/2+.64),.095);
       }
     }
-    if (!road.frontage && (road.district === 'town' || road.district === 'industrial')) buildBuildings(structure,night,road,random);
+    if (!road.frontage && !surveyedFrontage.has(road.id) && (road.district === 'town' || road.district === 'industrial')) {
+      buildBuildings(structure,night,road,random);
+    }
     if (road.frontage || road.oneWay && !road.annotated) continue;
     for (let s=25;s<road.length-9;s+=34) {
       if (road.id==='loop-18' && s<tunnelWallEnd) continue;
       const side = !road.arterial && Math.floor(s/34)%2 ? 1 : -1;
       const edge = roadPose(road,s,side*(road.width/2+1.1));
-      if (atPerumnasRoundabout(edge,48) || drivableSurface(edge,.4)) continue;
+      if (atPerumnasRoundabout(edge,48) || inBdamiWorks(edge,.70) || drivableSurface(edge,.4)) continue;
       const head = roadPose(road,s,side*(road.width/2-1.65));
       box(structure,0x626969,edge.x,edge.y+3.15,edge.z,.13,6.3,.13);
       beam(structure,0x626969,new T.Vector3(edge.x,edge.y+5.9,edge.z),
@@ -1363,8 +1420,10 @@ export function createScene() {
   buildLandmarks(structure);
   buildRollingGardens(structure);
   buildPhotoLandmarks(structure);
+  buildRoadsideStalls(structure,night);
   buildDirectionalSigns(structure);
   buildArterialMedian(structure,box,material);
+  buildBdamiBridge(structure,{box,material,beam,concrete});
   buildSundaneseGate(structure,{box,material,beam});
   buildNovotelRoundabout(structure,{box,material,asphalt});
   buildTunnel(structure,concrete,masonry,terrain.material);

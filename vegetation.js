@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { arterialPlanting, arterialRange, boulevardSection, drivableSurface, inArterialReserve, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
+import { arterialPlanting, arterialRange, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
 
 const colors = [0x5b7b35, 0x688b39, 0x7d983f, 0x899e43, 0x98aa50, 0xa6b157]
   .map(color=>new T.Color(color));
@@ -103,7 +103,7 @@ function vergeSeeds(random, tunnelBank) {
           const p=roadPose(road,along,side*distance);
           const onFootway=rollingFootways.some(walk=>walk.road===road.id && walk.side===side &&
             along>=walk.start-.55 && along<=walk.end+.55 && distance<nearEdge+4.35);
-          if (onFootway || inArterialReserve(p,.15) || drivableSurface({...p,y:undefined},.32)) continue;
+          if (onFootway || inArterialReserve(p,.15) || inBdamiWorks(p,.32) || drivableSurface({...p,y:undefined},.32)) continue;
           const bank=tunnelBank(road,along,distance);
           result.push({...p,y:bank??-.155,
             height:(.64+random()*.62)*heightFactor*(band===0?1.14:1),

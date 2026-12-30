@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clock,initialTraffic,point,roadLayout,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
-import { drivableSurface,originalLoopById,roadById,roadPose } from './corridor.js';
+import { bdamiWorks,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
 
 function run(state,steps,cones=[]) {
   for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
@@ -17,6 +17,24 @@ test('city time changes demand and all registered vehicles remain accounted for'
   assert.equal(clock(state),456);
   assert.ok(state.cars.length>0);
   assert.ok(state.cars.every(car=>car.speed<=13));
+  assert.equal(state.id,state.passed+state.cars.length+state.wait.flat().length);
+});
+
+test('three seeded bridge lanes move independently, including the middle container',()=>{
+  const state=initialTraffic(true);
+  const outbound=state.cars.slice(0,3);
+  const returning=state.cars.slice(12,15);
+  assert.equal(outbound[0].type,'container');
+  for(const row of [outbound,returning]){
+    const laterals=row.map(car=>{
+      const road=roadById[trafficRoutes[car.route][car.leg].road];
+      return projectOnRoad(road,point(car)).lateral;
+    }).sort((a,b)=>a-b);
+    for(let i=1;i<laterals.length;i++) assert.ok(Math.abs(laterals[i]-laterals[i-1]-bdamiWorks.laneSpacing)<.18);
+  }
+  const old=outbound.map(car=>car.s);
+  run(state,36);
+  assert.ok(outbound.every((car,i)=>car.s-old[i]>2.4));
   assert.equal(state.id,state.passed+state.cars.length+state.wait.flat().length);
 });
 
@@ -73,6 +91,21 @@ test('existing saves follow the corrected arterial without losing positions or t
   assert.equal(drivableSurface(upgraded.cones[0]).road.id,road.id);
   assert.equal(drivableSurface(point(upgraded.live.cars[0])).road.id,road.id);
   assert.equal(upgradeSession(upgraded),upgraded);
+});
+
+test('production saves keep their road and relative progress after the Novotel approaches shrink',()=>{
+  const id='loop-3';
+  const previous=previousLoopById[id],road=roadById[id];
+  const live=initialTraffic();
+  live.cars.push(seededCar('truck',0,id,previous.length*.6));
+  const saved={version:3,roadLayout:2,driver:roadPose(previous,previous.length*.7),
+    cones:[roadPose(previous,previous.length*.6,1.2)],live,reference:live};
+  const updated=upgradeSession(saved);
+  assert.equal(updated.roadLayout,roadLayout);
+  assert.ok(Math.abs(projectOnRoad(road,updated.driver).s/road.length-.7)<.001);
+  assert.equal(drivableSurface(updated.cones[0]).road.id,id);
+  assert.ok(Math.abs(updated.live.cars[0].s/road.length-.6)<.001);
+  assert.equal(updated.live.cars[0].leg,live.cars[0].leg);
 });
 
 test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {

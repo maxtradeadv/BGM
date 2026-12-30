@@ -57,7 +57,7 @@ function readSave() {
 
 function newSession(model) {
   return { version: 3, roadLayout, mission: mission.id, model, driver: { ...previewPose, speed: 0 },
-    live: initialTraffic(), reference: initialTraffic(), cones: [], view: 'chase',
+    live: initialTraffic(true), reference: initialTraffic(true), cones: [], view: 'chase',
     weatherSeed: Math.floor(Math.random() * 0x100000000) };
 }
 

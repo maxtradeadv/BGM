@@ -1,6 +1,6 @@
-import { closestLoop, fieldRoute, legacyRoute, originalLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
 
-export const roadLayout=2;
+export const roadLayout=3;
 export const containerDimensions={width:2.49,cabFront:2.65,hinge:1.45,trailerRear:11.25,trailerAxle:9.57};
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
@@ -41,16 +41,26 @@ export const trafficRoutes=[0,8,16].map(start=>[...fieldRoute.slice(start),...fi
 const routeLengths=trafficRoutes.map(route=>route.map(hop=>roadById[hop.road].length));
 
 const laneKey = (hop) => hop.road + ':' + hop.dir;
+const bridgeRoads=new Set(['loop-3','loop-4','loop-21','loop-22']);
+const bridgeLane=car=>car.id%3-1;
+
+function workBlend(road,car) {
+  return bridgeRoads.has(road.id)?bdamiLaneBlend(roadPose(road,car.s).z):0;
+}
+
 function laneOffset(road,dir,car) {
   if(!road.oneWay) return -dir*road.width*.22;
   if(!road.arterial) return 0;
   const enter=['loop-2','loop-15'].includes(road.id)?car.s:16;
   const exit=['loop-7','loop-23'].includes(road.id)?road.length-car.s:16;
   const blend=Math.min(1,Math.max(0,Math.min(enter,exit)/16));
-  return (car.id%4===0?1:-1)*road.width*.18*blend;
+  const base=(car.id%4===0?1:-1)*road.width*.18*blend;
+  const work=workBlend(road,car);
+  return base+(bridgeLane(car)*bdamiWorks.laneSpacing-base)*work;
 }
 const cruiseSpeed = car=>car.type==='container'?8.2:car.type==='truck'?9:car.type==='bike'?13:11;
 const gap = car=>car.type==='container'?15.2:car.type==='truck'?7:car.type==='bike'?2.4:5.1;
+const vehicleHalfWidth=car=>car.type==='container'?1.28:car.type==='truck'?1.23:car.type==='bike'?.37:1.04;
 
 export function point(car) {
   const hop = trafficRoutes[car.route][car.leg];
@@ -77,9 +87,29 @@ export function trailerAngle(car, tractor) {
   return Math.atan2(Math.sin(tractor.yaw-yaw),Math.cos(tractor.yaw-yaw));
 }
 
-export function initialTraffic() {
-  return { time: 0, delay: 0, passed: 0, id: 0, cars: [], wait:trafficRoutes.map(()=>[]),
+export function initialTraffic(includeBridgeQueue=false) {
+  const state={ time: 0, delay: 0, passed: 0, id: 0, cars: [], wait:trafficRoutes.map(()=>[]),
     credit:trafficRoutes.map(()=>0), junctions: {}, seed: 42891 };
+  if(includeBridgeQueue) {
+    seedBdamiQueue(state,true,[
+      [-23,['container','car','car']],[-1,['bike','truck','car']],
+      [16,['car','bike','truck']],[31,['truck','car','bike']],
+    ]);
+    seedBdamiQueue(state,false,[
+      [13,['bike','truck','bike']],[-2,['bike','car','bike']],
+      [-15,['car','bike','truck']],[-34,['car','truck','car']],
+    ]);
+  }
+  return state;
+}
+
+function seedBdamiQueue(state,southbound,rows) {
+  const route=southbound?0:1;
+  for(const [z,types] of rows) types.forEach((type,i)=>{
+    const approach=bdamiApproach(z+(i-1)*1.27,southbound);
+    const leg=trafficRoutes[route].findIndex(hop=>hop.road===approach.road.id);
+    state.cars.push({id:++state.id,type,route,leg,s:approach.s,speed:1.35+i*.43,offset:0});
+  });
 }
 
 function random(state) {
@@ -102,9 +132,9 @@ function obstaclesFor(road, barriers) {
   return obstacles;
 }
 
-function avoidBarrier(car, hop, road, obstacles) {
+function avoidBarrier(car, hop, road, obstacles, nearbyTraffic) {
   const base = laneOffset(road,hop.dir,car);
-  const halfWidth = car.type==='container'?1.28:car.type==='truck'?1.23:car.type==='bike'?.37:1.04;
+  const halfWidth=vehicleHalfWidth(car);
   const clearance = halfWidth + barrier.width / 2 + .09;
   const front=car.type==='container'?4.3:car.type==='truck'?4.1:car.type==='bike'?2:3.05;
   const rear=car.type==='container'?13.5:front;
@@ -117,12 +147,14 @@ function avoidBarrier(car, hop, road, obstacles) {
       (barrier.length-barrier.width)/2*Math.abs(Math.sin(item.yaw)) });
   }
   const clear = value => nearby.every(item => Math.abs(item.offset-value) >= item.width);
-  if (clear(0)) return { offset: 0, limit: Infinity };
+  const space = value => nearbyTraffic.every(item=>
+    Math.abs(item.lateral-(base+value))>=halfWidth+item.halfWidth+.16);
+  if (clear(0)) return { offset: space(0)?0:car.offset, limit: Infinity };
   const edge = road.width/2-halfWidth-.055;
   const mid = halfWidth+.04;
   const min = (road.oneWay || hop.dir > 0 ? -edge : mid)-base;
   const max = (road.oneWay || hop.dir < 0 ? edge : -mid)-base;
-  const choices = [car.offset,min,max].filter(value => value >= min && value <= max && clear(value));
+  const choices = [car.offset,min,max].filter(value => value >= min && value <= max && clear(value) && space(value));
   const limit = nearby.reduce((value,item) => item.distance >= -.7 && Math.abs(item.offset-car.offset) < item.width
     ? Math.min(value,item.distance-front) : value, Infinity);
   choices.sort((a,b) => Math.abs(a-car.offset)-Math.abs(b-car.offset));
@@ -159,22 +191,41 @@ export function stepTraffic(state, dt, barriers) {
     const hop = path[car.leg];
     const road = roadById[hop.road];
     const cars = list(hop);
-    const ahead = cars[cars.indexOf(car)-1];
+    const work=workBlend(road,car);
+    const lateral=laneOffset(road,hop.dir,car)+car.offset;
+    const nearbyTraffic=[];
+    let ahead=cars[cars.indexOf(car)-1];
+    if(work>.025) {
+      ahead=null;
+      for(const other of cars) {
+        if(other===car) continue;
+        const side=laneOffset(road,hop.dir,other)+other.offset;
+        const halfWidth=vehicleHalfWidth(other);
+        const distance=other.s-car.s;
+        if(distance>0 && Math.abs(side-lateral)<halfWidth+vehicleHalfWidth(car)+.20 &&
+          (!ahead || other.s<ahead.s)) ahead=other;
+        if(distance>=-gap(other) && distance<=gap(car)) nearbyTraffic.push({lateral:side,halfWidth});
+      }
+    }
     const next = path[car.leg+1];
     const node = hop.dir > 0 ? road.to : road.from;
-    const reserved = (state.junctions[node] ?? 0) > state.time;
-    const entry = next ? list(next).at(-1) : null;
+    const incoming=next && workBlend(roadById[next.road],{...car,s:0})>.72;
+    const slot=incoming?node+':'+bridgeLane(car):node;
+    const reserved = (state.junctions[slot] ?? 0) > state.time;
+    const entering=next?list(next):[];
+    const entry=incoming?entering.find(other=>bridgeLane(other)===bridgeLane(car) && other.s<gap(other)+2):entering.at(-1);
     const mustYield = Boolean(next && (reserved || entry && entry.s < gap(entry)+2));
     const remaining = road.length-car.s;
     let limit = ahead ? ahead.s-car.s-Math.max(gap(ahead),gap(car)) : Infinity;
     if (mustYield) limit = Math.min(limit,remaining);
     if (!projected.has(road.id)) projected.set(road.id,obstaclesFor(road,barriers));
     const obstacles = projected.get(road.id);
-    const maneuver = avoidBarrier(car,hop,road,obstacles);
+    const maneuver = avoidBarrier(car,hop,road,obstacles,nearbyTraffic);
     const shift = Math.max(-2.45*dt,Math.min(2.45*dt,maneuver.offset-car.offset));
     car.offset += shift;
     limit = Math.min(limit,maneuver.limit);
-    const max = cruiseSpeed(car);
+    const free=cruiseSpeed(car);
+    const max=free+(Math.min(free,4.8+(car.id%4)*.52)-free)*work;
     const separated = road.merge && obstacles.filter(item =>
       Math.abs(item.lateral)<1.25 && (hop.dir>0 ? road.length-item.s : item.s)<24).length>=2;
     const corner=next && remaining<13 ? road.merge ? (separated?8:5.2) : road.bend?7:max : max;
@@ -188,7 +239,7 @@ export function stepTraffic(state, dt, barriers) {
       car.leg++;
       car.offset = car.steer = 0;
       list(next).push(car);
-      state.junctions[node] = state.time + .62;
+      state.junctions[slot] = state.time + .62;
     } else {
       completed.add(car);
       cars.splice(cars.indexOf(car),1);
@@ -258,26 +309,31 @@ function migrateTraffic(previous, version) {
   return state;
 }
 
-function moveFromPreviousLayout(p) {
-  const candidates=Object.values(originalLoopById).map(road=>{
+function roadChanged(old,next) {
+  const before=old.points[0],after=next.points[0];
+  return Math.abs(old.length-next.length)>.001 || Math.hypot(before.x-after.x,before.z-after.z)>.001;
+}
+
+function moveFromPreviousLayout(p,oldRoads) {
+  const candidates=Object.values(oldRoads).map(road=>{
     const match=projectOnRoad(road,p);
     return {...match,score:match.distance+2.4*Math.abs(match.y-(p.y??match.y))};
   });
   const match=candidates.reduce((a,b)=>a.score<=b.score?a:b);
   const next=roadById[match.road.id];
-  if(!next.arterial) return p;
+  if(!roadChanged(match.road,next)) return p;
   const oldHeading=roadPose(match.road,match.s).yaw;
   const lateral=Math.max(-3.9,Math.min(3.9,match.lateral));
   const nextPose=roadPose(next,match.s/match.road.length*next.length,lateral);
   return {...p,...nextPose,yaw:nextPose.yaw+(p.yaw??oldHeading)-oldHeading};
 }
 
-function moveTrafficFromPreviousLayout(state) {
+function moveTrafficFromPreviousLayout(state,oldRoads) {
   const cars=state.cars.map(car=>{
     const hop=trafficRoutes[car.route][car.leg];
     const next=roadById[hop.road];
-    if(!next.arterial) return car;
-    const old=originalLoopById[hop.road];
+    const old=oldRoads[hop.road];
+    if(!roadChanged(old,next)) return car;
     return {...car,s:Math.min(next.length,car.s/old.length*next.length),offset:0};
   });
   return {...state,cars};
@@ -286,9 +342,11 @@ function moveTrafficFromPreviousLayout(state) {
 export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
-    return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver),
-      cones:saved.cones.map(moveFromPreviousLayout),live:moveTrafficFromPreviousLayout(saved.live),
-      reference:moveTrafficFromPreviousLayout(saved.reference)};
+    const oldRoads=saved.roadLayout===2?previousLoopById:originalLoopById;
+    return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
+      cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),
+      live:moveTrafficFromPreviousLayout(saved.live,oldRoads),
+      reference:moveTrafficFromPreviousLayout(saved.reference,oldRoads)};
   }
   const locate=p=>saved.version===1?legacyRoadPoint(p.x,p.z,p.yaw):p;
   const driver=migratedPose(locate(saved.driver),2.65).pose;
