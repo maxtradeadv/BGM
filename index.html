@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="id">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#161a16"><title>Bantu Gak Macet</title></head>
+<body>
+<main id="app">
+  <div id="world" aria-label="Simulasi lalu lintas tiga dimensi"></div>
+  <header class="brand"><span class="mark">▰</span><span>BANTU GAK MACET</span></header>
+  <section id="menu" class="menu">
+    <p class="location">KARAWANG · JAWA BARAT</p>
+    <h1>AKSES<br><em>KIIC.</em></h1>
+    <p class="intro">Atur arus dari BDAMI ke Arteri KIIC. Pasang kun sambil kendaraan mengalir.</p>
+    <div id="entry"><button id="start" class="primary">Start <span>→</span></button><button id="resume" hidden>Lanjutkan</button></div>
+    <div id="garage" hidden>
+      <h2>Pilih kendaraan</h2>
+      <div class="fleet">
+        <button data-vehicle="pickup"><strong>Pickup Kun</strong><small>16 kun · Lincah</small></button>
+        <button data-vehicle="truck"><strong>Truk Kun</strong><small>36 kun · Papan luncur lebih lebar</small></button>
+      </div>
+    </div>
+    <p class="note">Peta skematik · Volume kendaraan simulasi</p>
+  </section>
+  <section id="hud" hidden aria-label="Panel operasi">
+    <div class="shift"><strong id="clock">06:30</strong><small>Jam kota ×100</small></div>
+    <div class="metrics"><div><strong id="passed">0</strong><small>Lewat</small></div><div><strong id="queue">0</strong><small>Antre</small></div><div><strong id="coins">0</strong><small>Coin</small></div></div>
+    <aside class="map"><canvas id="map" width="256" height="146" aria-label="Peta area operasi"></canvas><small>BDAMI → ARTERI KIIC</small></aside>
+    <div class="actions">
+      <div class="readout"><strong id="vehicleName"></strong><span id="stock"></span><span id="speed"></span></div>
+      <div class="buttons"><button data-mode="place">1 · Pasang</button><button data-mode="move">2 · Geser</button><button data-mode="take">3 · Ambil</button></div>
+      <p id="status" role="status">Arahkan mobil untuk meluncurkan kun.</p>
+      <div class="utility"><button id="launch">E · Luncurkan</button><button id="side">R · Sisi kanan</button><button id="camera">V · Ganti kamera</button><button id="save">Simpan & keluar</button></div>
+      <small>WASD / panah · Spasi rem · Maju untuk geser · Mundur untuk tarik</small>
+    </div>
+    <div class="drive" aria-label="Kontrol kemudi"><button data-key="a">←</button><button data-key="w">↑</button><button data-key="s">↓</button><button data-key="d">→</button></div>
+  </section>
+</main>
+<script type="module" src="/main.js"></script>
+</body></html>
