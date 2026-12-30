@@ -1,33 +1,99 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clock, initialTraffic, stepTraffic } from './mission.js';
+import { clock,initialTraffic,point,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
+import { roadById,roadPose } from './corridor.js';
 
-function run(state, steps, cones = []) {
-  for (let i = 0; i < steps; i++) stepTraffic(state, .05, cones);
+function run(state,steps,cones=[]) {
+  for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
   return state;
 }
+function seededCar(type,route,id,s,speed=7) {
+  const leg=trafficRoutes[route].findIndex(hop=>hop.road===id);
+  return { id:1,type,route,leg,s,speed,offset:0 };
+}
 
-test('the rush profile changes with the city clock while cars drive at normal speed', () => {
-  const state = run(initialTraffic(), 800);
-  assert.equal(clock(state), 456);
-  assert.ok(state.cars.length > 0);
-  assert.ok(state.cars.every(car => car.speed <= 13));
-  assert.equal(state.id, state.passed + state.cars.length + state.wait.flat().length);
+test('city time changes demand and all registered vehicles remain accounted for', () => {
+  const state=run(initialTraffic(),800);
+  assert.equal(clock(state),456);
+  assert.ok(state.cars.length>0);
+  assert.ok(state.cars.every(car=>car.speed<=13));
+  assert.equal(state.id,state.passed+state.cars.length+state.wait.flat().length);
 });
 
-test('dividing the merge can save time, while blocking a through lane worsens delay', () => {
-  const reference = run(initialTraffic(), 5000);
-  const guided = run(initialTraffic(), 5000, [90, 95, 100].map(x => ({ x, z: 0 })));
-  const obstructed = run(initialTraffic(), 5000, [{ x: 111, z: -2.2 }]);
-  assert.equal(reference.id, guided.id);
-  assert.ok(guided.delay < reference.delay);
-  assert.ok(guided.passed > reference.passed);
-  assert.ok(obstructed.delay > reference.delay);
-  assert.ok(obstructed.wait[0].length > reference.wait[0].length);
+test('traffic crosses point 26 to point 1 and is counted after a lap', () => {
+  const state=initialTraffic(), road=roadById['loop-26'];
+  const returning=seededCar('car',1,road.id,road.length-2);
+  const finishing={...seededCar('bike',0,road.id,road.length-19),id:2};
+  state.cars.push(returning,finishing); state.id=2;
+  run(state,180);
+  assert.equal(trafficRoutes[returning.route][returning.leg].road,'loop-1');
+  assert.ok(state.passed>0);
 });
 
-test('a serialized session continues with the same traffic and arrival schedule', () => {
-  const original = run(initialTraffic(), 1000);
-  const restored = JSON.parse(JSON.stringify(original));
-  assert.deepEqual(run(restored, 1000), run(original, 1000));
+test('cars, trucks and motorcycles bypass a row and continue around the loop', () => {
+  const road=roadById['loop-9'];
+  for (const type of ['car','truck','bike']) for (const route of [0,1]) {
+    const state=initialTraffic(), car=seededCar(type,route,road.id,18);
+    state.cars.push(car); state.id=1;
+    const barriers=Array.from({length:8},(_,i) => roadPose(road,33+i*1.5));
+    let moved=false;
+    for (let i=0;i<170;i++) {
+      stepTraffic(state,.05,barriers);
+      assert.ok(car.speed>1,`${type} stopped next to a clear bypass`);
+      moved ||= Math.abs(car.offset)>.5;
+    }
+    assert.ok(moved);
+    assert.ok(car.s>67);
+    assert.ok(Number.isFinite(point(car).x));
+  }
+});
+
+test('a complete barrier row increases delay where no bypass remains', () => {
+  const road=roadById['loop-5'];
+  function setup() {
+    const state=initialTraffic();
+    state.cars.push(seededCar('truck',0,road.id,38));
+    state.id=1;
+    return state;
+  }
+  const row=[-3.1,-1.55,0,1.55,3.1].map(offset=>roadPose(road,53,offset));
+  assert.ok(run(setup(),90,row).delay>run(setup(),90).delay);
+});
+
+test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {
+  const original=run(initialTraffic(),1000);
+  const restored=JSON.parse(JSON.stringify(original));
+  assert.deepEqual(run(restored,1000),run(original,1000));
+});
+
+test('version one sessions move onto the new road graph and preserve time and demand', () => {
+  const previous={ time:72.4,delay:40,passed:12,id:14,seed:393,
+    cars:[{id:13,type:'car',lane:0,x:96,speed:5,offset:0}],
+    wait:[[{id:14,type:'bike'}],[],[]],credit:[.2,.3,.5] };
+  const upgraded=upgradeSession({version:1,driver:{x:87,z:-2.2,yaw:0,speed:2},
+    cones:[{x:93,z:0,yaw:0}],live:previous,reference:previous});
+  assert.equal(upgraded.version,3);
+  assert.equal(upgraded.live.time,previous.time);
+  assert.equal(upgraded.live.id,previous.id);
+  assert.equal(upgraded.live.passed,12);
+  assert.equal(upgraded.cones.length,1);
+  assert.equal(upgraded.live.wait.flat().length+upgraded.live.cars.length,2);
+  assert.doesNotThrow(()=>stepTraffic(upgraded.live,.05,upgraded.cones));
+});
+
+test('old route queues are migrated by ID and credit without losing cars', () => {
+  const state=initialTraffic();
+  state.credit=[.12,.16,.17,.53,0,0];
+  state.wait=[[],[],[],[{id:3,type:'car'}],[],[]];
+  state.id=3;
+  state.cars=[{id:1,type:'bike',route:0,leg:2,s:5,speed:0,offset:0}];
+  const saved={version:2,driver:roadPose(roadById.north,15),cones:[],
+    live:structuredClone(state),reference:structuredClone(state)};
+  const result=upgradeSession(saved);
+  assert.equal(result.version,3);
+  assert.equal(result.live.credit[0],.65);
+  assert.equal(result.live.wait.flat()[0].id,3);
+  assert.equal(result.live.cars[0].id,1);
+  assert.equal(result.live.credit.length,trafficRoutes.length);
+  assert.doesNotThrow(()=>stepTraffic(result.live,.05,[]));
 });

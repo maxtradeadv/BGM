@@ -1,6 +1,8 @@
 # Bantu Gak Macet
 
-Prototipe permainan Three.js untuk akses BDAMI–KIIC, Karawang. Peta skematik memadatkan jarak antara pendekat BDAMI, percabangan, lintasan bawah tol, dan Arteri KIIC. Geometri, volume kendaraan, dan perilaku pengemudi adalah parameter skenario permainan berdasarkan referensi visual, tanpa kalibrasi lapangan.
+Simulasi lalu lintas Three.js di Karawang. Jalur yang ditandai pada peta pengguna diterapkan sebagai satu loop **1 → 26 → 1**, mulai dari Perumnas dan memutar melalui BDAMI, KIIC, Rolling Hills, San Diego Hills, dan Permata Raya. Tol, flyover MBZ, dan ramp digambar sebagai latar tertutup.
+
+Nomor panorama mengikuti sisi angka pada gambar. Klik minimap atau tekan **M**, lalu pilih **1–26** untuk membuka sudut kamera 3D sementara. Posisi kamera siap disesuaikan dengan foto panorama masing-masing lokasi. Data garis dan posisi label ada di `annotated-loop.js`. Dimensi jalan, elevasi, serta volume kendaraan masih memakai parameter simulasi.
 
 ## Jalankan
 
@@ -9,11 +11,13 @@ npm ci
 npm run dev
 ```
 
-Pilih **Start**, lalu **Pickup Kun** atau **Truk Kun**. Gunakan WASD atau tombol panah untuk menyetir dan Spasi untuk rem. Tombol 1, 2, dan 3 memilih pasang, geser, dan ambil. Tekan R untuk memilih sisi guide. Dalam mode pasang, arahkan mobil hingga penanda ada di aspal, lalu tekan E untuk meluncurkan kun dari papan belakang. Dalam mode geser, sejajarkan penanda guide depan dengan kun dan maju pelan agar kun terdorong ke samping. Dalam mode ambil, sejajarkan penarik belakang dengan deretan kun dan mundur untuk menariknya satu per satu ke rak. Tekan V untuk berpindah antara kamera peta dan kamera sopir.
+Pilih **Start**, lalu **Pickup Kun** atau **Truk Kun**. Gunakan WASD atau tombol panah untuk menyetir dan Spasi untuk rem. Klik area permainan untuk melihat sekeliling dengan mouse. Tekan Esc untuk melepas kursor. Tekan V untuk mengganti kamera dan M atau klik minimap untuk melihat urutan lokasi.
 
-Untuk mencoba pengaturan arus, tempatkan tiga kun di dekat garis tengah pada pendekat gabung. Perhatikan perubahan antrean dan coin. Coin menunjukkan penghematan bersih dibanding skenario tanpa kun dengan jadwal kendaraan yang sama, dihitung di balik layar selama sesi. Menit kota berjalan 100 kali lebih cepat dan hanya memilih profil arus. Gerak kendaraan tetap pada kecepatan gameplay. **Simpan & keluar** menyimpan sesi di browser yang sama.
+Buka kontrol dari ikon di pojok kanan atas. Tekan **0** untuk nyetir bebas, **1** lalu maju untuk memasang deretan pembatas otomatis, **2** lalu maju untuk mendorong pembatas dengan guide depan kanan, atau **3** lalu mundur untuk menariknya ke rak. Hadapkan kendaraan ke arah sebaliknya untuk menggeser ke sisi lain jalan. Pembatas mengarahkan NPC ke ruang yang masih bisa dilewati. Coin menunjukkan penghematan bersih dibanding skenario tanpa kun dengan jadwal kendaraan yang sama, dihitung di balik layar selama sesi. Menit kota berjalan 100 kali lebih cepat dan menentukan profil arus serta kondisi visual. Gerak kendaraan tetap pada kecepatan gameplay. **Simpan & keluar** menyimpan sesi di browser yang sama.
 
 ```sh
 npm test
 npm run build
 ```
+
+Jam kota juga mengatur cahaya matahari dan lampu jalan. Cerah, mendung, dan hujan mengikuti jadwal acak yang tersimpan bersama sesi. Aspal tetap basah sesaat setelah hujan reda. Layar pembuka menampilkan contoh suasana hujan menjelang malam.

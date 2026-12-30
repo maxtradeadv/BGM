@@ -8,7 +8,7 @@
   <section id="menu" class="menu">
     <p class="location">KARAWANG · JAWA BARAT</p>
     <h1>AKSES<br><em>KIIC.</em></h1>
-    <p class="intro">Atur arus dari BDAMI ke Arteri KIIC. Pasang kun sambil kendaraan mengalir.</p>
+    <p class="intro">Atur arus di loop Perumnas–KIIC.</p>
     <div id="entry"><button id="start" class="primary">Start <span>→</span></button><button id="resume" hidden>Lanjutkan</button></div>
     <div id="garage" hidden>
       <h2>Pilih kendaraan</h2>
@@ -17,18 +17,41 @@
         <button data-vehicle="truck"><strong>Truk Kun</strong><small>36 kun · Papan luncur lebih lebar</small></button>
       </div>
     </div>
-    <p class="note">Peta skematik · Volume kendaraan simulasi</p>
+    <p class="note">Rute Karawang · Volume kendaraan simulasi</p>
   </section>
   <section id="hud" hidden aria-label="Panel operasi">
-    <div class="shift"><strong id="clock">06:30</strong><small>Jam kota ×100</small></div>
-    <div class="metrics"><div><strong id="passed">0</strong><small>Lewat</small></div><div><strong id="queue">0</strong><small>Antre</small></div><div><strong id="coins">0</strong><small>Coin</small></div></div>
-    <aside class="map"><canvas id="map" width="256" height="146" aria-label="Peta area operasi"></canvas><small>BDAMI → ARTERI KIIC</small></aside>
-    <div class="actions">
-      <div class="readout"><strong id="vehicleName"></strong><span id="stock"></span><span id="speed"></span></div>
-      <div class="buttons"><button data-mode="place">1 · Pasang</button><button data-mode="move">2 · Geser</button><button data-mode="take">3 · Ambil</button></div>
-      <p id="status" role="status">Arahkan mobil untuk meluncurkan kun.</p>
-      <div class="utility"><button id="launch">E · Luncurkan</button><button id="side">R · Sisi kanan</button><button id="camera">V · Ganti kamera</button><button id="save">Simpan & keluar</button></div>
-      <small>WASD / panah · Spasi rem · Maju untuk geser · Mundur untuk tarik</small>
+    <div class="hud-corner">
+      <div class="hud-heading">
+        <div class="shift"><strong id="clock">06:30</strong><small>Jam kota ×100 · <span id="weather"></span></small></div>
+        <button class="icon" id="tools" aria-label="Buka kontrol" aria-controls="toolbox" aria-expanded="false" title="Kontrol">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/></svg>
+        </button>
+      </div>
+      <aside id="map-panel" class="map">
+        <button id="map-toggle" aria-expanded="false" aria-controls="map-legend" title="M · Lihat rute">
+          <canvas id="map" width="320" height="302" aria-label="Peta koridor Karawang"></canvas>
+          <span><small id="location-name"></small><small aria-hidden="true">M</small></span>
+        </button>
+        <div id="map-legend" hidden>
+          <div id="map-detail" aria-live="polite">Pilih nomor untuk lihat sudut 3D</div>
+          <div id="map-stops" aria-label="Titik panorama 1 sampai 26"></div>
+          <small>Garis emas · loop kendaraan<br>Garis abu-biru · tol tertutup</small>
+        </div>
+      </aside>
+      <div class="metrics"><div><strong id="passed">0</strong><small>Lewat</small></div><div><strong id="queue">0</strong><small>Antre</small></div><div><strong id="coins">0</strong><small>Coin</small></div></div>
+      <div id="toolbox" hidden>
+        <div class="buttons">
+          <button class="icon" data-mode="drive" aria-label="0 · Nyetir" title="0 · Nyetir"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 11h5l3 3 3-3h5m-8 3v6"/></svg></button>
+          <button class="icon" data-mode="place" aria-label="1 · Pasang otomatis" title="1 · Pasang otomatis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8m-3-3 3 3 3-3M5 20l2-5h10l2 5H5m5-5-1 5m5-5 1 5"/></svg></button>
+          <button class="icon" data-mode="move" aria-label="2 · Geser" title="2 · Geser"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h6m-4 3h6m0 7 2-5h6l2 5H10m4-12h7m-3-3 3 3-3 3"/></svg></button>
+          <button class="icon" data-mode="take" aria-label="3 · Ambil" title="3 · Ambil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11V3m-4 4 4-4 4 4M6 20l2-5h8l2 5H6m5-5-1 5"/></svg></button>
+          <button class="icon" id="camera" aria-label="V · Ganti kamera" title="V · Ganti kamera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3"/></svg></button>
+          <button class="icon" id="save" aria-label="Simpan dan keluar" title="Simpan dan keluar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-6h8v6"/></svg></button>
+        </div>
+        <div class="readout"><span id="vehicleName"></span><span id="stock"></span><span id="speed"></span></div>
+        <p id="status" role="status"></p>
+        <small>WASD / panah · Spasi rem · Klik jalan untuk mouse-look</small>
+      </div>
     </div>
     <div class="drive" aria-label="Kontrol kemudi"><button data-key="a">←</button><button data-key="w">↑</button><button data-key="s">↓</button><button data-key="d">→</button></div>
   </section>
