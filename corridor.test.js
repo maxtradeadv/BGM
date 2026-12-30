@@ -241,5 +241,5 @@ test('each Perumnas carriageway stays separate and has a paved curved entrance t
       assert.ok(drivableSurface(roadPose(driveway,s,offset),-.1));
     }
   }
-  assert.ok(drivableSurface(panoramaPoints[23].views[0].camera));
+  assert.equal(drivableSurface(panoramaPoints[23].views[0].camera).road.id,north.id);
 });

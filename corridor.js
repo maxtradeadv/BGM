@@ -751,7 +751,8 @@ function wrapAngle(yaw) {
 const shellApproach=roadPose(roadById['loop-25'],40,-1.9);
 const shellCamera={...shellApproach,y:shellApproach.y+2.08,yaw:1.12,lift:.92};
 const lebakSariCamera={x:lebakJunctionCenter.x-12,z:lebakJunctionCenter.z+20,y:1.72,yaw:-2.68,lift:2.45};
-const roselaCamera={x:lebakJunctionCenter.x-17,z:lebakJunctionCenter.z+25,y:1.78,yaw:-1.24,lift:1.45};
+const roselaApproach=roadPose(roadById['loop-24'],20,-.72);
+const roselaCamera={...roselaApproach,y:roselaApproach.y+1.78,yaw:roselaApproach.yaw-.05,lift:1.45};
 
 export const panoramaPoints=annotatedLoop.map((mark,index)=>{
   const road=loopRoads[index];
