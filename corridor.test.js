@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasRoundabout, perumnasTower, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, sundaneseGate } from './corridor.js';
+import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasNorth, perumnasRoundabout, perumnasTower, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
 import { containerDimensions } from './mission.js';
 
 test('the annotated route is a continuous driveable loop including 26 to 1',()=>{
@@ -57,6 +57,10 @@ test('panorama points preserve numbering and place each camera on the printed nu
 });
 
 test('the boulevard median and tower sit between the two playable directions',()=>{
+  for(const id of ['loop-1','loop-26']) {
+    const [start,end]=boulevardStations(roadById[id]);
+    assert.ok(start>=0 && end>start && end<=roadById[id].length);
+  }
   for (let x=perumnasBoulevard.west+6;x<perumnasBoulevard.east-6;x+=5) {
     const p=boulevardSection(x);
     assert.equal(drivableSurface({x,z:p.north}).road.id,'loop-26');
@@ -70,7 +74,7 @@ test('the boulevard median and tower sit between the two playable directions',()
       z:perumnasTower.z+x*Math.sin(yaw)+z*Math.cos(yaw),
     },.25),null);
   }
-  assert.deepEqual(panoramaPoints[1].views.map(view=>view.name),['Taman','Menara','Pertigaan','Arteri','Gapura']);
+  assert.deepEqual(panoramaPoints[1].views.map(view=>view.name),['Taman','Menara','Pertigaan','Lebak Sari','Arteri','Gapura','SPBU Shell']);
   for (const {camera} of panoramaPoints[1].views) assert.ok(drivableSurface(camera));
 });
 
@@ -179,9 +183,63 @@ test('frontage lanes split and rejoin, with planted strips under the outer gate 
 });
 
 test('the junction pavement connects both straight approaches without extending through Lebak Sari',()=>{
-  const {center}=perumnasJunction;
+  const {center,pavilion,kiosk}=perumnasJunction;
   for(let x=center.x;x<perumnasBoulevard.west-1;x+=2.1){
     for(const z of [center.z-9,center.z,center.z+10]) assert.ok(drivableSurface({x,z}));
   }
   assert.equal(drivableSurface({x:center.x-45,z:center.z}),null);
+  for(const [localX,localZ,width,depth] of [[0,2,43,22],[-13,14,12,2],[-5,15,4,3],[10,15,21,3]]) {
+    const cos=Math.cos(pavilion.yaw),sin=Math.sin(pavilion.yaw);
+    const x=pavilion.x+localX*cos-localZ*sin,z=pavilion.z+localX*sin+localZ*cos;
+    assert.ok(roadsideFootprintClear({x,z,width,depth,yaw:pavilion.yaw}));
+  }
+  assert.ok(roadsideFootprintClear({...kiosk,width:9,depth:7}));
+});
+
+test('the Perumnas U-turn is paved throughout and clears the nearby buildings and paddy banks',()=>{
+  const {construction,towers,paddies}=perumnasNorth;
+  for(const footprint of [construction,...towers,...paddies]) {
+    assert.ok(roadsideFootprintClear(footprint),`footprint at ${footprint.x}, ${footprint.z}`);
+  }
+  const roads=['loop-24','loop-25','loop-26'].map(id=>roadById[id]);
+  for(const [i,road] of roads.slice(0,2).entries()) {
+    const next=roads[i+1];
+    const incoming=roadPose(road,road.length),outgoing=roadPose(next,0);
+    assert.ok(Math.cos(incoming.yaw-outgoing.yaw)>.95);
+    for(const [link,start,end] of [[road,road.length-17,road.length],[next,0,17]]) {
+      for(let s=start;s<=end;s+=1.5) for(const offset of [-2.7,0,2.7]) {
+        assert.ok(drivableSurface(roadPose(link,s,offset),-.12));
+      }
+    }
+  }
+  assert.ok(panoramaPoints.slice(24).every(mark=>mark.views.every(({camera:{x,z}})=>drivableSurface({x,z}))));
+});
+
+test('each Perumnas carriageway stays separate and has a paved curved entrance to its forecourt',()=>{
+  const {hospital,station}=perumnasNorth;
+  for(const [site,localX,localZ,width,depth] of [[hospital,1.3,-4.1,38.5,13.2],
+    [hospital,-24.5,14.6,3.24,1.16],[station,0,0,32,13.4],[station,2,10.33,26.3,5.95]]) {
+    const cos=Math.cos(site.yaw),sin=Math.sin(site.yaw);
+    const x=site.x+localX*cos-localZ*sin,z=site.z+localX*sin+localZ*cos;
+    assert.ok(roadsideFootprintClear({x,z,width,depth,yaw:site.yaw}));
+  }
+  const north=roadById['loop-24'],south=roadById['loop-25'];
+  for(let s=66;s<north.length-28;s+=13){
+    const p=roadPose(north,s);
+    const i=south.points.findIndex((b,i)=>i>0 && south.points[i-1].z<p.z && b.z>=p.z);
+    const a=south.points[i-1],b=south.points[i];
+    const opposite=a.x+(b.x-a.x)*(p.z-a.z)/(b.z-a.z);
+    assert.equal(drivableSurface({x:(p.x+opposite)/2,z:p.z}),null);
+  }
+  for(const [access,main] of [['rosela-access',north],['shell-access',south]]){
+    const driveway=roadById[access];
+    const start=roadPose(driveway,0),end=roadPose(driveway,driveway.length);
+    assert.ok(projectOnRoad(main,start).distance<main.width/2);
+    assert.equal(drivableSurface(end).road.id,access);
+    assert.ok(Math.cos(start.yaw-end.yaw)<.35);
+    for(let s=0;s<=driveway.length;s+=1.15) for(const offset of [-1.8,0,1.8]) {
+      assert.ok(drivableSurface(roadPose(driveway,s,offset),-.1));
+    }
+  }
+  assert.ok(drivableSurface(panoramaPoints[23].views[0].camera));
 });

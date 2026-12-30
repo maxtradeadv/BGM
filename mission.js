@@ -1,6 +1,6 @@
-import { bdamiApproach, bdamiLaneBlend, bdamiWorks, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforePerumnasTurnById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
 
-export const roadLayout=3;
+export const roadLayout=4;
 export const containerDimensions={width:2.49,cabFront:2.65,hinge:1.45,trailerRear:11.25,trailerAxle:9.57};
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
@@ -50,9 +50,10 @@ function workBlend(road,car) {
 
 function laneOffset(road,dir,car) {
   if(!road.oneWay) return -dir*road.width*.22;
-  if(!road.arterial) return 0;
-  const enter=['loop-2','loop-15'].includes(road.id)?car.s:16;
-  const exit=['loop-7','loop-23'].includes(road.id)?road.length-car.s:16;
+  const perumnasAvenue=road.id==='loop-24' || road.id==='loop-25';
+  if(!road.arterial && !perumnasAvenue) return 0;
+  const enter=perumnasAvenue || ['loop-2','loop-15'].includes(road.id)?car.s:16;
+  const exit=perumnasAvenue || ['loop-7','loop-23'].includes(road.id)?road.length-car.s:16;
   const blend=Math.min(1,Math.max(0,Math.min(enter,exit)/16));
   const base=(car.id%4===0?1:-1)*road.width*.18*blend;
   const work=workBlend(road,car);
@@ -342,7 +343,8 @@ function moveTrafficFromPreviousLayout(state,oldRoads) {
 export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
-    const oldRoads=saved.roadLayout===2?previousLoopById:originalLoopById;
+    const layouts={2:previousLoopById,3:beforePerumnasTurnById};
+    const oldRoads=layouts[saved.roadLayout]??originalLoopById;
     return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
       cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),
       live:moveTrafficFromPreviousLayout(saved.live,oldRoads),

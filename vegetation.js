@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { arterialPlanting, arterialRange, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
+import { arterialPlanting, arterialRange, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasNorth, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
 
 const colors = [0x5b7b35, 0x688b39, 0x7d983f, 0x899e43, 0x98aa50, 0xa6b157]
   .map(color=>new T.Color(color));
@@ -224,4 +224,34 @@ export function plantVerges(group,random,wind,tunnelBank) {
       plot.models.forEach((mesh,i)=>{mesh.visible=i===level;});
     }
   };
+}
+
+export function plantRice(group,random,wind) {
+  const geometry=grassGeometry(6,random,false);
+  const material=grassMaterial(wind);
+  const dummy=new T.Object3D();
+  const colors=[0x778c36,0x6a8a39,0x809941,0x93a446,0x8f9a49].map(color=>new T.Color(color));
+  for(const [i,{x,z,yaw,width,depth}] of perumnasNorth.paddies.entries()) {
+    const cos=Math.cos(yaw),sin=Math.sin(yaw);
+    const clumps=[];
+    for(let a=-width/2+1.75;a<width/2-1.19;a+=1.53) {
+      if(width>30 && Math.abs(a)<1.08) continue;
+      for(let b=-depth/2+1.58;b<depth/2-1.2;b+=1.08) {
+        const along=a+(random()-.5)*.11,across=b+(random()-.5)*.17;
+        clumps.push([x+along*cos-across*sin,z+along*sin+across*cos]);
+      }
+    }
+    const field=new T.InstancedMesh(geometry,material,clumps.length);
+    for(const [index,[east,south]] of clumps.entries()) {
+      const height=(i%3===1?.80:1.14)+random()*.32;
+      dummy.position.set(east,-.069,south);
+      dummy.scale.set(.68,height,.66);
+      dummy.rotation.y=yaw+random()*Math.PI*2;
+      dummy.updateMatrix();
+      field.setMatrixAt(index,dummy.matrix);
+      field.setColorAt(index,colors[(i+Math.floor(random()*3))%colors.length]);
+    }
+    field.receiveShadow=true;
+    group.add(field);
+  }
 }

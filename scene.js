@@ -8,9 +8,10 @@ import { buildArterialMedian, buildSundaneseGate } from './arterial.js';
 import { buildBdamiBridge } from './bdami.js';
 import { buildPerumnasBoulevard } from './boulevard.js';
 import { buildNovotelRoundabout } from './novotel.js';
+import { buildPerumnasNorth } from './perumnas-north.js';
 import { buildTrafficVehicle } from './road-vehicles.js';
 import { addPerumnasPedestrians } from './pedestrians.js';
-import { plantVerges } from './vegetation.js';
+import { plantRice, plantVerges } from './vegetation.js';
 
 const materials = new Map();
 function material(color) {
@@ -356,7 +357,6 @@ const roadsideStalls=[
   ['loop-2',35,94,8],['loop-2',111,153,9],
   ['loop-4',127,186,13],['loop-5',18,56,12],
   ['loop-21',16,47,11],['loop-23',112,128,10],['loop-23',151,169,10],
-  ['loop-24',32,53,10],['loop-24',106,151,12],['loop-25',76,107,11],
 ];
 const surveyedFrontage=new Set(['loop-1','loop-2','loop-3','loop-4','loop-5',
   'loop-21','loop-22','loop-23','loop-24','loop-25','loop-26']);
@@ -408,7 +408,7 @@ function buildTrees(structure, wind, random) {
     alphaTest:foliage.alphaTest,side:T.DoubleSide });
   swayMaterial(depth,wind,leafSway);
   for (const road of network) {
-    if (road.closed || road.oneWay && !road.annotated) continue;
+    if (road.closed || road.oneWay && !road.annotated || road.id==='loop-24' || road.id==='loop-25') continue;
     const spacing = road.district === 'town' || road.district === 'industrial' ? 29 : 13;
     for (let s=19; s<road.length-15; s+=spacing) {
       const side = road.arterial || random()>.46 ? -1 : 1;
@@ -1298,7 +1298,18 @@ export function createScene() {
       continue;
     }
     const perumnas=road.id==='loop-1' || road.id==='loop-26';
+    const ruralAvenue=road.id==='loop-24' || road.id==='loop-25';
     const surface = perumnas?perumnasDeck:road.deck==='concrete'?pavement:asphalt;
+    if (road.access) {
+      ribbon(structure,road,0,road.length,road.width,pavement,0,-.009);
+      const end=roadPose(road,road.length);
+      const cap=new T.Mesh(junctionDeck,pavement);
+      cap.rotation.x=-Math.PI/2;
+      cap.scale.setScalar(road.width/2);
+      cap.position.set(end.x,end.y-.01,end.z);
+      structure.add(cap);
+      continue;
+    }
     for (const s of [0,road.length]) {
       const p = roadPose(road,s);
       const apron = new T.Mesh(junctionDeck,surface);
@@ -1319,10 +1330,11 @@ export function createScene() {
         ribbon(structure,road,s,s+3.8,.115,0xc4c1b2,0,.025);
       }
     }
-    if (!road.oneWay || road.arterial) {
+    if (!road.oneWay || road.arterial || ruralAvenue) {
       // Build every dash into a single geometry rather than a draw per marking.
       const lines = new T.BufferGeometry(), vertices = [], indices = [];
-      for (let s=road.apron?17:8;s<road.length-8;s+=10) {
+      const inset=road.apron || ruralAvenue?17:8;
+      for (let s=inset;s<road.length-inset;s+=10) {
         const blend=road.arterial?bdamiLaneBlend(roadPose(road,s).z):0;
         const markings=blend>.53?[-1.73*blend,1.73*blend]:
           road.lanePaint==='arterial'?[-road.width*.24,0,road.width*.24]:[0];
@@ -1352,6 +1364,7 @@ export function createScene() {
         if(road.length-6>start+3) ribbon(structure,road,start,road.length-6,.105,0xd7d2c0,edge,.027);
       }
       if (road.frontage || road.arterial && (side>0 || road.id==='loop-2' || road.id==='loop-23')) continue;
+      if (ruralAvenue) continue;
       if (road.district === 'town' || road.district === 'industrial') {
         const start=road.id==='loop-1'?60:road.id==='loop-2'?46:5;
         const end=road.length-(road.id==='loop-26'?165:road.id==='loop-25'?36:5);
@@ -1365,7 +1378,7 @@ export function createScene() {
     if (!road.frontage && !surveyedFrontage.has(road.id) && (road.district === 'town' || road.district === 'industrial')) {
       buildBuildings(structure,night,road,random);
     }
-    if (road.frontage || road.oneWay && !road.annotated) continue;
+    if (ruralAvenue || road.frontage || road.oneWay && !road.annotated) continue;
     for (let s=25;s<road.length-9;s+=34) {
       if (road.id==='loop-18' && s<tunnelWallEnd) continue;
       const side = !road.arterial && Math.floor(s/34)%2 ? 1 : -1;
@@ -1429,7 +1442,9 @@ export function createScene() {
   buildTunnel(structure,concrete,masonry,terrain.material);
   const trees=buildTrees(structure,wind,random);
   const frontages=buildPerumnasRoundabout(structure,night,trees,terrain.material,concrete,lampPositions);
-  buildPerumnasBoulevard(structure,trees,{box,material,random:seededRandom(4320),sway:(m,shape)=>swayMaterial(m,wind,shape)});
+  buildPerumnasBoulevard(structure,trees,{box,material,vehicle,random:seededRandom(4320),sway:(m,shape)=>swayMaterial(m,wind,shape)});
+  buildPerumnasNorth(structure,night,{box,material,beam,glow,concrete,trees,vehicle,lampPositions,random:seededRandom(169)});
+  plantRice(structure,seededRandom(247),wind);
   const updatePedestrians=addPerumnasPedestrians(scene,frontages);
   const conifers=buildSanDiegoConifers(structure,wind);
   instanceScenery(structure);

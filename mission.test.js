@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clock,initialTraffic,point,roadLayout,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
-import { bdamiWorks,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
+import { bdamiWorks,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
 
 function run(state,steps,cones=[]) {
   for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
@@ -106,6 +106,20 @@ test('production saves keep their road and relative progress after the Novotel a
   assert.equal(drivableSurface(updated.cones[0]).road.id,id);
   assert.ok(Math.abs(updated.live.cars[0].s/road.length-.6)<.001);
   assert.equal(updated.live.cars[0].leg,live.cars[0].leg);
+});
+
+test('a saved driver and traffic can finish the rebuilt Perumnas turn',()=>{
+  const id='loop-25';
+  const previous=beforePerumnasTurnById[id];
+  const live=initialTraffic();
+  live.cars.push(seededCar('car',0,id,previous.length-4));
+  const saved={version:3,roadLayout:3,driver:roadPose(previous,previous.length-7),
+    cones:[],live,reference:live};
+  const updated=upgradeSession(saved);
+  assert.ok(drivableSurface(updated.driver,-.15));
+  assert.ok(drivableSurface(point(updated.live.cars[0]),-.15));
+  run(updated.live,80);
+  assert.equal(trafficRoutes[0][updated.live.cars[0].leg].road,'loop-26');
 });
 
 test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {

@@ -337,48 +337,160 @@ function junctionBillboard(group,box,x,z,small) {
   board.add(face);
 }
 
-function buildJunctionScenery(group,box,material,palms,palmDepth,crown) {
-  const {center}=perumnasJunction;
-  const across=new T.Group();
-  across.position.set(center.x-44,0,center.z+1);
-  across.rotation.y=1.37;
-  group.add(across);
-  box(across,0xd8d5c8,-1,3.38,-1.7,25,6.77,8.5);
-  box(across,0xbec0b4,-1,6.84,-1.78,25.45,.35,8.8);
-  box(across,0xc4c0b0,0,2.94,3.2,17.6,.44,3.8);
-  box(across,0x969b8e,0,.135,7.7,33, .32,7);
-  for(let x=-10;x<=10;x+=2.6){
-    box(across,0x586663,x,4.75,2.61,1.26,1.48,.13);
-    box(across,0x7b8073,x,.91,2.64,1.65,1.85,.12);
+function lebakSariSign(width,height,rows,background) {
+  const canvas=document.createElement('canvas');
+  canvas.width=768;
+  canvas.height=Math.round(768*height/width);
+  const ctx=canvas.getContext('2d');
+  if(background) {
+    ctx.fillStyle=background;
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.strokeStyle='#a8c0c9';
+    ctx.lineWidth=5;
+    ctx.strokeRect(9,9,canvas.width-18,canvas.height-18);
   }
-  for(const x of [-8,-4,4,8]) box(across,0xe0dbcb,x,1.44,4.76,.29,2.88,.32);
-  box(across,0x4c6342,0,.47,7.5,11.9,.82,1.05);
-  const letters=document.createElement('canvas');
-  letters.width=512;letters.height=96;
-  const ctx=letters.getContext('2d');
-  ctx.textAlign='center';ctx.font='bold 73px Arial';
-  ctx.strokeStyle='#2f5636';ctx.lineWidth=5;ctx.strokeText('LEBAK SARI',256,72);
-  ctx.fillStyle='#7fa94c';ctx.fillText('LEBAK SARI',256,72);
-  const type=new T.CanvasTexture(letters);
-  type.colorSpace=T.SRGBColorSpace;
-  const sign=new T.Mesh(new T.PlaneGeometry(11.65,2.1),new T.MeshStandardMaterial({map:type,alphaTest:.45}));
-  sign.position.set(0,1.26,8.06);
-  across.add(sign);
-  for(const x of [-14,-10,-5,5,10,14]){
-    const p=new T.Vector3(x,.1,5.75),top=p.clone().add(new T.Vector3(Math.sin(x)*.38,6.9+(x%3)*.23,.23));
-    limb(across,p,top,.205,material(0x756c54));
-    const tree=new T.Mesh(crown,palms);
-    tree.position.copy(top);
-    tree.scale.setScalar(.78);
-    tree.rotation.y=x;
-    tree.castShadow=true;
-    tree.customDepthMaterial=palmDepth;
-    across.add(tree);
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  for(const [label,y,size,color] of rows) {
+    ctx.font=`bold ${size}px Arial`;
+    ctx.fillStyle=color;
+    ctx.fillText(label,384,canvas.height*y,canvas.width-40);
   }
-  for(const x of [-16,-11,-6,-3,3,6,11,16]) box(across,0xd8d3c0,x,.54,9.52,.31,1.08,.32);
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  map.anisotropy=4;
+  return new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshStandardMaterial({map,roughness:.8,alphaTest:.4}));
+}
+
+function lebakSariRestaurant(group,{box,material,palms,palmDepth,crown,trees,random,vehicle}) {
+  const {pavilion}=perumnasJunction;
+  const site=new T.Group();
+  site.position.set(pavilion.x,0,pavilion.z);
+  site.rotation.y=-pavilion.yaw;
+  group.add(site);
+  const stone=0xc1b8a5;
+  const ivory=0xe0dbcd;
+  const blue='#226ca1';
+  const drive=material(0x9d9784);
+
+  box(site,drive,-13,-.067,7.38,11.8,.13,16.6);
+  box(site,drive,-13,-.073,-1.1,19.7,.11,14.6);
+  for(const x of [-19.0,-8.1]) {
+    box(site,stone,x,1.89,13.7,.72,3.8,.86);
+    box(site,ivory,x,.19,13.7,1.06,.39,1.12);
+    box(site,ivory,x,3.77,13.7,.97,.27,1.06);
+  }
+  box(site,0x6d6e66,-13.55,4.01,13.7,11.2,.38,.54);
+  const gate=lebakSariSign(10.3,2.15,[['RESTAURANT',.25,33,'#f6de9c'],
+    ['LEBAK SARI INDAH',.51,57,'#ffdfa0'],['Khas Sunda & Chinese Food',.77,31,'#fff2cc']],blue);
+  gate.position.set(-13.55,4.0,14.03);
+  site.add(gate);
+
+  for(const x of [-6.1,-2.25]) box(site,0x6b6c64,x,4.33,12.18,.22,8.7,.25);
+  box(site,0x8b8b7e,-4.2,8.28,12.24,4.4,6.3,.25);
+  const tall=lebakSariSign(4.24,6.2,[['RESTAURANT',.14,77,'#f6e4ad'],
+    ['LEBAK SARI',.25,104,'#ffdf9d'],['INDAH',.35,103,'#ffdf9d'],
+    ['Khas Sunda & Chinese Food',.5,49,'#f1e8c8'],['Ruang Makan',.64,53,'#f1e8c8'],
+    ['Acara Keluarga',.74,53,'#f1e8c8'],['Telukjambe • Karawang',.88,48,'#f3e4a7']],blue);
+  tall.position.set(-4.2,8.28,12.39);
+  site.add(tall);
+  for(const x of [-5.85,-4.21,-2.56]) {
+    const base=new T.Vector3(x,11.22,12.3),tip=new T.Vector3(x,12.18,14.82);
+    limb(site,base,tip,.076,material(0x4a504d));
+    limb(site,base.clone().add(new T.Vector3(0,-.57,0)),tip,.054,material(0x4a504d));
+    box(site,0x535653,x,12.14,14.86,.29,.17,.43);
+  }
+
+  box(site,ivory,6.8,3.67,-.15,20.6,7.34,8.85);
+  box(site,0xd1c7b3,6.8,4.65,4.44,20.94,.23,.86);
+  box(site,0xd2cdbb,6,1.5,5.8,14.5,.31,4.75);
+  for(const x of [-1.7,2.4,6.5,10.6,14.7]) {
+    box(site,0x526361,x,5.69,4.30,1.7,1.55,.13);
+    box(site,0xa39d90,x,4.90,4.40,1.85,.17,.3);
+    box(site,0xddd6c8,x,1.5,8,.26,3.0,.28);
+    box(site,0x566260,x,1.90,4.33,2.7,2.45,.17);
+  }
+  for(const side of [-1,1]) {
+    const roof=box(site,0x6f736b,6.8,8.02,side*2.45-.15,22.3,.22,5.55);
+    roof.rotation.x=side*.32;
+  }
+  const frontGable=new T.Shape([new T.Vector2(-5,0),new T.Vector2(5,0),new T.Vector2(0,3.24)]);
+  const pediment=new T.Mesh(new T.ShapeGeometry(frontGable),material(ivory));
+  pediment.position.set(6.7,6.75,5.02);
+  site.add(pediment);
+  for(const side of [-1,1]) {
+    box(site,0x77766c,6.7+side*2.55,8.36,5.08,6.11,.15,.5).rotation.z=-side*.575;
+  }
+  const gableName=lebakSariSign(5.9,1.21,[['LEBAK SARI INDAH',.5,88,'#854736']]);
+  gableName.position.set(6.7,8.03,5.17);
+  site.add(gableName);
+  box(site,0xb4ad9e,-15.95,1.48,-1.35,8.5,2.95,7.2);
+  box(site,0x888574,-15.99,3.08,-.35,9.1,.27,9.55);
+
+  const front=14.1;
+  for (const [a,b] of [[-23,-19.5],[-7.6,24]]) {
+    box(site,stone,(a+b)/2,.21,front,b-a,.44,.41);
+    for(let x=a+.30;x<=b-.27;x+=3.2) box(site,ivory,x,.74,front,.47,1.48,.52);
+    for(let x=a+.40;x<=b-.30;x+=.27) box(site,0x424b43,x,.82,front,.038,.86,.04);
+    for(const y of [.48,1.21]) box(site,0x434b43,(a+b)/2,y,front,b-a,.044,.059);
+  }
+  box(site,ivory,11.7,.44,front+.17,14.45,.55,1.11);
+  const letters=lebakSariSign(13.8,2.0,[]);
+  const ctx=letters.material.map.image.getContext('2d');
+  ctx.textBaseline='middle';
+  ctx.textAlign='left';
+  ctx.font='bold 86px Arial';
+  ctx.fillStyle='#507d34';
+  ctx.fillText('I',22,ctx.canvas.height*.54);
+  ctx.fillText('LEBAK SARI',155,ctx.canvas.height*.54);
+  ctx.fillStyle='#ae3328';
+  ctx.beginPath();
+  ctx.moveTo(106,91);
+  ctx.bezierCurveTo(47,55,74,15,106,42);
+  ctx.bezierCurveTo(139,14,165,56,106,91);
+  ctx.fill();
+  letters.material.map.needsUpdate=true;
+  letters.position.set(11.7,1.62,front+.68);
+  site.add(letters);
+
+  for(const [x,z,h] of [[-5,6.4,7.8],[1.7,9.05,9.1],[7.1,8.6,8.5],[11.8,8.3,8.8],[16.15,8,7.9]]) {
+    const root=new T.Vector3(x,.01,z);
+    const top=root.clone().add(new T.Vector3((x%3)*.13,h,-.27));
+    const knee=root.clone().lerp(top,.55).add(new T.Vector3(-.18,0,.12));
+    limb(site,root,knee,.32,material(0x7a6e53));
+    limb(site,knee,top,.25,material(0x7a6e53));
+    const fronds=new T.Mesh(crown,palms);
+    fronds.position.copy(top);
+    fronds.scale.setScalar(.91+(x%4)*.07);
+    fronds.rotation.y=x*.4;
+    fronds.castShadow=true;
+    fronds.customDepthMaterial=palmDepth;
+    site.add(fronds);
+  }
+  for(const [x,z,h] of [[-20,3.5,7.3],[-10,4.9,5.9],[19,5.2,9.4],[24,8.5,12.2],[29,4.0,10.9]]) {
+    avenueTree(site,new T.Vector3(x,.03,z),h,.25,trees,material(0x5d5441),random);
+  }
+  const hedge=new T.IcosahedronGeometry(1,2);
+  for(let x=-5.4;x<24;x+=1.07) {
+    const shrub=new T.Mesh(hedge,material(Math.round(x)%6?0x567336:0x885b3d));
+    shrub.position.set(x,.38+random()*.30,front-1.8-random()*.6);
+    shrub.scale.set(.62+random()*.28,.49+random()*.26,.63);
+    site.add(shrub);
+  }
+  for(const [i,[x,z,paint]] of [[-17,7,0x292c31],[-9.6,4,0xdbddd7],[-17,-.15,0xc4c5bc]].entries()) {
+    const car=vehicle('car',paint,false,i);
+    car.position.set(x,.015,z);
+    car.rotation.y=i===1?1.62:-1.55;
+    car.remove(car.userData.lights);
+    site.add(car);
+  }
+}
+
+function buildJunctionScenery(group,box,material,palms,palmDepth,crown,trees,random,vehicle) {
+  const {center,kiosk:kioskSite}=perumnasJunction;
+  lebakSariRestaurant(group,{box,material,palms,palmDepth,crown,trees,random,vehicle});
   junctionBillboard(group,box,center.x+9,center.z+31.3,false);
-  junctionBillboard(group,box,center.x-26,center.z-19,true);
-  for (const [x,z,h] of [[16,30,8.9],[11,27,7.5],[21,29,7.3]]) {
+  for (const [x,z,h] of [[17,37,8.9],[13,34,7.5],[23,35,7.3]]) {
     const root=new T.Vector3(center.x+x,-.09,center.z+z);
     const top=root.clone().add(new T.Vector3(.38,h,-.68));
     limb(group,root,top,.33,material(0x817762));
@@ -390,8 +502,8 @@ function buildJunctionScenery(group,box,material,palms,palmDepth,crown) {
     group.add(tree);
   }
   const kiosk=new T.Group();
-  kiosk.position.set(center.x+12,0,center.z+30.1);
-  kiosk.rotation.y=1.13;
+  kiosk.position.set(kioskSite.x,0,kioskSite.z);
+  kiosk.rotation.y=-kioskSite.yaw;
   group.add(kiosk);
   box(kiosk,0x9f9b7a,0,1.28,-1.35,8.1,2.55,3.12);
   for (const x of [-2.82,2.3]){
@@ -422,7 +534,7 @@ function buildJunctionScenery(group,box,material,palms,palmDepth,crown) {
   }
 }
 
-export function buildPerumnasBoulevard(group, trees, {box, material, random, sway}) {
+export function buildPerumnasBoulevard(group, trees, {box, material, random, sway, vehicle}) {
   const sections=Array.from({length:91},(_,i)=>boulevardSection(T.MathUtils.lerp(west,east,i/90)));
   const soil=speckledGround('#74654b',['#81734e','#a09069','#5b6244','#988055'],random);
   const lawn=speckledGround('#728449',['#839757','#607543','#9b9d5c','#b6a576'],random);
@@ -484,5 +596,5 @@ export function buildPerumnasBoulevard(group, trees, {box, material, random, swa
   plantPalms(group,palms,palmDepth,crown,[material(0x746a55),material(0x746d5c),material(0x928571)],random);
   buildVerge(group,sections,box,material,random);
   parkTower(group,box,material,random);
-  buildJunctionScenery(group,box,material,palms,palmDepth,crown);
+  buildJunctionScenery(group,box,material,palms,palmDepth,crown,trees,random,vehicle);
 }
