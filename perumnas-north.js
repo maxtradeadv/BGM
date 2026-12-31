@@ -231,7 +231,7 @@ function stationTrees(group,{box,trees,beam}) {
 }
 
 function utilityWires(parent,box) {
-  const poles=[{x:200,z:-502,height:9.9},{x:233,z:-474,height:9.3},{x:276,z:-457,height:9.6}];
+  const poles=[{x:214,z:-500,height:9.9},{x:233,z:-474,height:9.3},{x:276,z:-457,height:9.6}];
   const points=[];
   for(const [i,p] of poles.entries()) {
     box(parent,0x74766b,p.x,p.height/2,p.z,.17,p.height,.22);
