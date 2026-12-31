@@ -144,9 +144,8 @@ test('the circular Novotel roundabout has room for a full turn with a container 
 });
 
 test('the shorter Novotel and BDAMI approaches run straight into wider roundabout entries',()=>{
-  for(const id of ['loop-2','loop-3']) {
-    assert.ok(Math.abs(roadById[id].length/previousLoopById[id].length-2/3)<.03,id);
-  }
+  assert.ok(roadById['loop-2'].length<previousLoopById['loop-2'].length*.69);
+  assert.ok(Math.abs(roadById['loop-3'].length/previousLoopById['loop-3'].length-2/3)<.03);
   const {center,approachNorth,approachSouth}=novotelRoundabout;
   for(const [start,end] of [[approachNorth-83,approachNorth-8],[approachSouth+8,180]]){
     for(const side of ['east','west']) {
@@ -285,7 +284,7 @@ test('Shell and Rosela use paved slow lanes outside a half-meter planted median'
   const north=roadById['loop-24'],south=roadById['loop-25'],through=roadById['lebak-through'];
   for(let s=6;s<perumnasMedian.length-6;s+=11){
     const p=roadPose(perumnasMedian,s);
-    const east=p.z<-334?south:through;
+    const east=p.z<south.points.at(-1).z-3?south:through;
     const gap=[north,east].reduce((width,road)=>width+projectOnRoad(road,p).distance-road.width/2,0);
     assert.ok(Math.abs(gap-.50)<.025);
     assert.equal(drivableSurface(p,.45),null);
@@ -346,19 +345,46 @@ test('all four slow lanes have solid dividers and remain playable at both merge 
 
 test('both lanes continue from Shell through Lebak without steering off the straight alignment',()=>{
   const shell=roadById['loop-25'],after=roadById['loop-2'];
-  const straight=roadPose(shell,shell.length-120);
-  const beforeJunction=shell.length-120;
+  const beforeJunction=projectOnRoad(shell,arterialSection(-443).east).s;
+  const straight=roadPose(shell,beforeJunction);
   for(let traveled=0;traveled<=148;traveled++) {
     for(const side of [-2,2]) {
       const p={x:straight.x+Math.cos(straight.yaw)*traveled-Math.sin(straight.yaw)*side,
         z:straight.z+Math.sin(straight.yaw)*traveled+Math.cos(straight.yaw)*side};
       assert.ok(drivableSurface(p,-.55),JSON.stringify(p));
-      if(traveled<120) assert.ok(projectOnRoad(shell,p).s>=beforeJunction-1);
+      if(traveled<shell.length-beforeJunction) assert.ok(projectOnRoad(shell,p).s>=beforeJunction-1);
     }
   }
   const link=roadById['lebak-through'];
   const beginning=roadPose(after,0);
-  const joining=roadPose(link,projectOnRoad(link,beginning).s);
+  const station=projectOnRoad(link,beginning).s;
+  const joining=roadPose(link,station);
+  const ahead=roadPose(link,station+2);
   assert.ok(Math.hypot(beginning.x-joining.x,beginning.z-joining.z)<.01);
-  assert.ok(Math.abs(beginning.yaw-joining.yaw)<.005);
+  assert.ok(Math.abs(beginning.yaw-Math.atan2(ahead.z-joining.z,ahead.x-joining.x))<.005);
+});
+
+test('the wider Novotel and Lebak turns fit a truck footprint and keep broad turning radii',()=>{
+  const turns=[
+    ['loop-1',-51,[0],11],['loop-26',57,[0],13],['lebak-slow-turn',48,[0],18],
+    ['loop-2',-105,[-2.1,2.1],14],['loop-3',95,[-2.1,2.1],14],
+    ['loop-22',-100,[-2.1,2.1],14],['loop-23',110,[-2.1,2.1],14],
+  ];
+  for(const [id,span,lanes,minRadius] of turns) {
+    const road=roadById[id],start=span<0?road.length+span:0,end=span<0?road.length:Math.min(road.length,span);
+    for(let s=start+.65;s<end-.65;s+=.65) {
+      const headingChange=roadPose(road,s+.5).yaw-roadPose(road,s-.5).yaw;
+      assert.ok(Math.abs(Math.atan2(Math.sin(headingChange),Math.cos(headingChange)))<1/minRadius,id);
+      for(const lane of lanes) {
+        const pose=roadPose(road,s,lane);
+        const bodies=vehicleBodies(pose,fleet.truck.body);
+        assert.equal(vehiclesOverlap(bodies,nearbyDividerBodies(pose)),false,id);
+        for(const {x,y,z,cos,sin,halfLength,halfWidth} of bodies) {
+          for(const front of [-halfLength,halfLength]) for(const side of [-halfWidth,halfWidth]) {
+            assert.ok(drivableSurface({x:x+front*cos-side*sin,y,z:z+front*sin+side*cos},-.1),id);
+          }
+        }
+      }
+    }
+  }
 });

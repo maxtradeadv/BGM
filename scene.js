@@ -59,8 +59,7 @@ function ribbon(parent, road, start, end, width, surface, lateral = 0, lift = 0)
 
 function inNovotelMouth(road,s) {
   if(!road.arterial) return false;
-  const z=roadPose(road,s).z;
-  return z>novotelRoundabout.approachNorth-1 && z<novotelRoundabout.approachSouth+1;
+  return atNovotelRoundabout(roadPose(road,s),4);
 }
 
 function paintLebakApproaches(structure, northLimit, southLimit) {
@@ -1315,7 +1314,7 @@ export function createScene() {
   turn.rotation.x=-Math.PI/2;
   turn.position.y=-.021;
   structure.add(turn);
-  const junctionSurfaces=[perumnasJunction.outline,perumnasJunction.crossing].map(perumnasJunctionGeometry);
+  const junctionSurfaces=[perumnasJunction.outline,perumnasJunction.crossing,perumnasJunction.slowLaneApron].map(perumnasJunctionGeometry);
   for(const [i,geometry] of junctionSurfaces.entries()) {
     const junction=new T.Mesh(geometry,asphalt);
     junction.rotation.x=-Math.PI/2;
@@ -1351,7 +1350,10 @@ export function createScene() {
     }
     const perumnas=road.id==='loop-1' || road.id==='loop-26';
     const ruralAvenue=road.id==='loop-24' || road.id==='loop-25';
+    const shellMerge=road.id==='shell-slow'?
+      projectOnRoad(road,roadById['lebak-slow-turn'].points[0]).s-4:null;
     const surface = perumnas?perumnasDeck:road.deck==='concrete'?pavement:asphalt;
+    const width=s=>roadWidth(road,s);
     if (road.access) {
       ribbon(structure,road,0,road.length,road.width,surface,0,-.004);
       const end=roadPose(road,road.length);
@@ -1373,10 +1375,13 @@ export function createScene() {
     const boulevard=perumnas?boulevardStations(road):null;
     if (boulevard) {
       const [start,end]=boulevard;
-      if(start>.01) ribbon(structure,road,0,start,road.width,road.id==='loop-26'?asphalt:surface);
-      ribbon(structure,road,start,end,road.width,asphalt);
-      ribbon(structure,road,end,road.length,road.width,road.id==='loop-1'?asphalt:surface);
-    } else ribbon(structure,road,0,road.length,s=>roadWidth(road,s),surface,0,road.frontage?-.011:0);
+      if(start>.01) ribbon(structure,road,0,start,width,road.id==='loop-26'?asphalt:surface);
+      ribbon(structure,road,start,end,width,asphalt);
+      ribbon(structure,road,end,road.length,width,road.id==='loop-1'?asphalt:surface);
+    } else if(shellMerge!==null) {
+      ribbon(structure,road,0,shellMerge,width,surface,0,-.012);
+      ribbon(structure,road,shellMerge,road.length,width,asphalt,0,-.011);
+    } else ribbon(structure,road,0,road.length,width,surface,0,road.frontage?-.011:0);
     if (perumnas) {
       for (let s=road.id==='loop-26'?boulevard[0]+6:10;s<road.length-7;s+=10.4) {
         ribbon(structure,road,s,s+3.8,.115,0xc4c1b2,0,.025);
@@ -1409,7 +1414,8 @@ export function createScene() {
       if (!perumnas && !ruralAvenue && road.length>36 && !road.arterial && !(road.slowLane && side>0)) {
         const lateral=side*(road.width/2-.22);
         const inset=road.apron?30:road.frontage?20:6;
-        if(road.length>inset*2) ribbon(structure,road,inset,road.length-inset,.105,0xd7d2c0,lateral,.027);
+        const end=shellMerge??road.length-inset;
+        if(end>inset) ribbon(structure,road,inset,end,.105,0xd7d2c0,lateral,.027);
       }
       if(road.arterial) {
         const edge=s=>side*(roadWidth(road,s)/2-.25);

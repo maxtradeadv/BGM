@@ -1,8 +1,8 @@
-import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforeNovotelMedianById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeRoundedJunctionsById, beforeShellExitById, beforeStraightLebakById, closestLoop, fieldRoute, legacyRoute, nearbyDividerBodies, originalLoopById, previousLoopById, roadById, roadPose, roadWidth, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforeNovotelMedianById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeRoundedJunctionsById, beforeShellExitById, beforeStraightLebakById, beforeWiderTurnsById, closestLoop, drivableSurface, fieldRoute, legacyRoute, nearbyDividerBodies, originalLoopById, previousLoopById, roadById, roadPose, roadWidth, projectOnRoad } from './corridor.js';
 import { containerDimensions, mixVehicleAngle, mixVehiclePose, vehicleBodies, vehicleMotionFraction, vehiclesOverlap } from './vehicle-collision.js';
 import { trafficProfile } from './traffic-profile.js';
 
-export const roadLayout=10;
+export const roadLayout=11;
 export { containerDimensions };
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
@@ -413,7 +413,8 @@ function roadChanged(old,next) {
   return Math.abs(old.length-next.length)>.001 || Math.hypot(before.x-after.x,before.z-after.z)>.001;
 }
 
-function moveFromPreviousLayout(p,oldRoads) {
+function moveFromPreviousLayout(p,oldRoads,keepPavedPosition=false) {
+  if(keepPavedPosition && drivableSurface(p,-.2)) return p;
   const candidates=Object.values(oldRoads).map(road=>{
     const match=projectOnRoad(road,p);
     return {...match,score:match.distance+2.4*Math.abs(match.y-(p.y??match.y))};
@@ -444,10 +445,11 @@ export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
     const layouts={2:previousLoopById,3:beforePerumnasTurnById,4:beforePerumnasFrontageById,
-      5:beforeLebakRealignmentById,6:beforeStraightLebakById,7:beforeNovotelMedianById,8:beforeShellExitById,9:beforeRoundedJunctionsById};
+      5:beforeLebakRealignmentById,6:beforeStraightLebakById,7:beforeNovotelMedianById,8:beforeShellExitById,9:beforeRoundedJunctionsById,10:beforeWiderTurnsById};
     const oldRoads=layouts[saved.roadLayout]??originalLoopById;
-    return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
-      cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),
+    const keepPavedPosition=saved.roadLayout===10;
+    return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads,keepPavedPosition),
+      cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads,keepPavedPosition)),
       live:moveTrafficFromPreviousLayout(saved.live,oldRoads),
       reference:moveTrafficFromPreviousLayout(saved.reference,oldRoads)};
   }

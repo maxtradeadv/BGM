@@ -166,11 +166,11 @@ function apartments(group,box,material) {
 }
 
 export function buildNovotelRoundabout(structure, {box,material,asphalt}) {
-  const {center,radius,islandRadius}=novotelRoundabout;
+  const {center,radius,islandRadius,outerRadius}=novotelRoundabout;
   const frame=new T.Group();
   frame.position.set(center.x,center.y,center.z);
   structure.add(frame);
-  groundRing(frame,islandRadius,radius+5.4,-.025,asphalt);
+  groundRing(frame,islandRadius,outerRadius,-.025,asphalt);
   const paint=material(0xd7d2c0);
   const stripeRadius=radius;
   for(let i=0;i<30;i++) {

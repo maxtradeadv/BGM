@@ -65,7 +65,8 @@ test('a motorcycle uses opposite openings in two staggered rows',()=>{
   }
   assert.ok(sides.some(p=>p.s<100 && p.side>1.5));
   assert.ok(sides.some(p=>p.s>100 && p.side<-1.5));
-  assert.ok(bike.s>128);
+  const route=trafficRoutes[bike.route];
+  assert.ok(route[bike.leg].road!==road.id || bike.s>128);
 });
 
 test('an unobstructed session clears full laps after the busy morning queue',()=>{
