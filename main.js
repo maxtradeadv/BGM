@@ -2,7 +2,7 @@ import * as T from 'three';
 import { clock, fleet, initialTraffic, mission, nearbyTrafficBodies, point, roadLayout, stepTraffic, trailerAngle, upgradeSession } from './mission.js';
 import { barrierMesh, createScene, vehicle } from './scene.js';
 import { freeRoad, guideContact, localPoint, dropPath, pushTarget } from './cone-operations.js';
-import { drivableSurface, panoramaPoints, roadById, roadPose } from './corridor.js';
+import { drivableSurface, nearbyDividerBodies, panoramaPoints, roadById, roadPose } from './corridor.js';
 import { createMinimap } from './minimap.js';
 import { createPost } from './atmosphere.js';
 import { skyAt } from './weather.js';
@@ -381,7 +381,8 @@ function drive(dt) {
   const next=localPoint({...p,yaw},p.speed*dt,0);
   const surface=drivableSurface(next,.45);
   const proposed=surface?{...next,y:surface.y,yaw}:{...p,yaw};
-  const fraction=vehicleMotionFraction(before,proposed,spec.body,nearbyTrafficBodies(session.live.cars,p));
+  const blockers=[...nearbyTrafficBodies(session.live.cars,p),...nearbyDividerBodies(p)];
+  const fraction=vehicleMotionFraction(before,proposed,spec.body,blockers);
   Object.assign(p,mixVehiclePose(before,proposed,fraction));
   const advance=Math.hypot(p.x-before.x,p.z-before.z);
   if(advance>0) operateGuide(before,advance*Math.sign(p.speed),spec);

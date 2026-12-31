@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clock,fleet,initialTraffic,point,roadLayout,stepTraffic,trafficBodies,trafficRoutes,upgradeSession } from './mission.js';
-import { bdamiWorks,beforeLebakRealignmentById,beforePerumnasFrontageById,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
+import { bdamiWorks,beforeLebakRealignmentById,beforeNovotelMedianById,beforePerumnasFrontageById,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
 import { vehicleBodies,vehiclesOverlap } from './vehicle-collision.js';
 
 function run(state,steps,cones=[]) {
@@ -162,6 +162,21 @@ test('a saved driver on the Shell slow lane migrates after the Lebak realignment
   const migrated=upgradeSession(saved);
   assert.equal(migrated.roadLayout,roadLayout);
   assert.equal(drivableSurface(migrated.driver).road.id,road.id);
+});
+
+test('a production save keeps its slow lane and traffic when the planted dividers are added',()=>{
+  const shell=beforeNovotelMedianById['shell-slow'];
+  const live=initialTraffic();
+  const car=seededCar('car',0,'loop-2',62);
+  live.cars.push(car);
+  const oldRoad=beforeNovotelMedianById['loop-2'];
+  const saved={version:3,roadLayout:7,driver:roadPose(shell,shell.length*.48),
+    cones:[],live,reference:live};
+  const upgraded=upgradeSession(saved);
+  assert.equal(upgraded.roadLayout,roadLayout);
+  assert.equal(drivableSurface(upgraded.driver).road.id,shell.id);
+  const ratio=upgraded.live.cars[0].s/roadById['loop-2'].length;
+  assert.ok(Math.abs(ratio-car.s/oldRoad.length)<.001);
 });
 
 test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {

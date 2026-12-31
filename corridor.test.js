@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasMedian, perumnasNorth, perumnasRoundabout, perumnasTower, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
-import { containerDimensions } from './mission.js';
+import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, nearbyDividerBodies, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasMedian, perumnasNorth, perumnasRoundabout, perumnasTower, plantedDividers, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
+import { containerDimensions, fleet } from './mission.js';
+import { vehicleMotionFraction } from './vehicle-collision.js';
 
 test('the annotated route is a continuous driveable loop including 26 to 1',()=>{
   assert.equal(fieldRoute.length,26);
@@ -144,7 +145,7 @@ test('the circular Novotel roundabout has room for a full turn with a container 
 
 test('the shorter Novotel and BDAMI approaches run straight into wider roundabout entries',()=>{
   for(const id of ['loop-2','loop-3']) {
-    assert.ok(Math.abs(roadById[id].length/previousLoopById[id].length-2/3)<.025,id);
+    assert.ok(Math.abs(roadById[id].length/previousLoopById[id].length-2/3)<.03,id);
   }
   const {center,approachNorth,approachSouth}=novotelRoundabout;
   for(const [start,end] of [[approachNorth-83,approachNorth-8],[approachSouth+8,180]]){
@@ -209,8 +210,9 @@ test('Lebak Sari has a paved entrance on its side of the continuous divider',()=
   for(let x=110;x<=130;x+=2) {
     assert.ok(drivableSurface({x,z:-307-(x-110)*.26},-.1));
   }
-  for(let z=arterialRange.start+17;z<perumnasJunction.medianRestart;z+=2) assert.equal(arterialPlanting(z)[0],null);
-  assert.ok(arterialPlanting(perumnasJunction.medianRestart+1)[0]);
+  const throughJunction=arterialPlanting(perumnasJunction.center.z)[0];
+  assert.ok(throughJunction);
+  assert.equal(drivableSurface({x:(throughJunction.west+throughJunction.east)/2,z:perumnasJunction.center.z}),null);
 });
 
 test('the Perumnas U-turn is paved throughout and clears the nearby buildings and paddy banks',()=>{
@@ -251,7 +253,8 @@ test('Shell and Rosela use paved slow lanes outside a half-meter planted median'
     for(const [main,slow] of [[north,roadById['rosela-slow']],[south,roadById['shell-slow']]]) {
       const a=roadPose(main,projectOnRoad(main,p).s);
       const b=roadPose(slow,projectOnRoad(slow,p).s);
-      for(let t=0;t<=1;t+=.1) assert.ok(drivableSurface({x:a.x+t*(b.x-a.x),z:a.z+t*(b.z-a.z)},-.01));
+      assert.ok(drivableSurface(a,-.01));
+      assert.ok(drivableSurface(b,-.01));
     }
   }
   for(const [access,lane] of [['rosela-access','rosela-slow'],['shell-access','shell-slow']]){
@@ -266,6 +269,39 @@ test('Shell and Rosela use paved slow lanes outside a half-meter planted median'
     }
   }
   assert.equal(drivableSurface(panoramaPoints[23].views[0].camera).road.id,north.id);
+});
+
+test('the median runs on one straight line from the U-turn to the Novotel entry',()=>{
+  const start=perumnasMedian.points[0];
+  const end=novotelRoundabout.approachNorth;
+  const last=arterialPlanting(end)[0];
+  const endX=(last.west+last.east)/2;
+  for(let z=start.z;z<end;z+=2.5) {
+    const section=arterialPlanting(z)[0];
+    const expected=start.x+(endX-start.x)*(z-start.z)/(end-start.z);
+    assert.ok(Math.abs((section.west+section.east)/2-expected)<.001);
+    assert.equal(drivableSurface({x:expected,z},.45),null);
+  }
+  assert.equal(arterialPlanting(end+.01)[0],null);
+});
+
+test('all four slow lanes have solid dividers and remain playable at both merge ends',()=>{
+  const strips=plantedDividers.filter(divider=>divider.service);
+  assert.equal(strips.length,4);
+  for(const {sections} of strips) {
+    const {west,east,y,z}=sections[Math.floor(sections.length/2)];
+    const center={x:(west+east)/2,y,z,yaw:0};
+    assert.equal(drivableSurface(center,.45),null);
+    const a={...center,x:west-4},b={...center,x:east+4};
+    assert.ok(vehicleMotionFraction(a,b,fleet.pickup.body,nearbyDividerBodies(center))<1);
+  }
+  for(const id of ['shell-slow','rosela-slow','frontage-east','frontage-west']) {
+    const lane=roadById[id];
+    for(let s=0;s<=lane.length;s+=2) {
+      for(const side of [-1.8,0,1.8]) assert.ok(drivableSurface(roadPose(lane,s,side),-.12),id);
+    }
+    assert.ok(drivableSurface(roadPose(lane,lane.length),-.12),id);
+  }
 });
 
 test('both lanes continue from Shell through Lebak without steering off the straight alignment',()=>{

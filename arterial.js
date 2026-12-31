@@ -1,42 +1,52 @@
 import * as T from 'three';
-import { arterialPlanting, arterialRange, arterialSection, sundaneseGate } from './corridor.js';
+import { arterialPlanting, arterialSection, plantedDividers, sundaneseGate } from './corridor.js';
 
-export function buildArterialMedian(group,box,material) {
-  const start=arterialRange.start+17,end=arterialRange.end-11;
-  const count=Math.ceil((end-start)/2.15);
-  const beds=Array.from({length:3},()=>({positions:[],uv:[],indices:[],last:null}));
-  for(let i=0;i<=count;i++){
-    const z=T.MathUtils.lerp(start,end,i/count);
-    const sections=arterialPlanting(z);
-    beds.forEach((bed,index)=>{
-      const section=sections[index];
-      if(!section){bed.last=null;return;}
-      const {y,west,east}=section;
-      const x=(west+east)/2, taper=index===0?Math.min(1,(z-start)/5,(end-z)/5):1;
-      const edges=[x-(x-west)*taper,x+(east-x)*taper];
-      const vertex=bed.positions.length/3;
-      bed.positions.push(edges[0],y+.148,z,edges[1],y+.148,z);
-      bed.uv.push(0,z*.37,1,z*.37);
-      if(bed.last){
-        bed.indices.push(vertex-2,vertex,vertex-1,vertex-1,vertex,vertex+1);
-        for(const side of [0,1]){
-          const a=bed.last.edges[side],b=edges[side];
-          const curb=box(group,i%2?0xd3d0c0:0x424744,(a+b)/2,(bed.last.y+y)/2+.069,
-            (bed.last.z+z)*.5,Math.hypot(b-a,z-bed.last.z),.16,.172);
-          curb.rotation.y=-Math.atan2(z-bed.last.z,b-a);
-        }
+export function buildArterialMedian(group,{box,material,sway}) {
+  const shrubs=[];
+  for(const {sections,service} of plantedDividers) {
+    const positions=[],indices=[];
+    function curb(a,b,light) {
+      const dx=b.x-a.x,dz=b.z-a.z;
+      const block=box(group,light?0xd3d0c0:0x424744,(a.x+b.x)/2,(a.y+b.y)/2+.07,
+        (a.z+b.z)/2,Math.hypot(dx,dz)+.018,.15,.13);
+      block.rotation.y=-Math.atan2(dz,dx);
+    }
+    for(const [i,p] of sections.entries()) {
+      positions.push(p.west,p.y+.097,p.z,p.east,p.y+.097,p.z);
+      const edge=(section,key)=>({x:section[key]+(key==='west'?.065:-.065),y:section.y,z:section.z});
+      if(i>0) {
+        const previous=sections[i-1],v=i*2;
+        indices.push(v-2,v,v-1,v-1,v,v+1);
+        for(const side of ['west','east']) curb(edge(previous,side),edge(p,side),i%2===0);
       }
-      bed.last={edges,y,z};
-    });
-  }
-  for(const bed of beds){
+      if(i===0 || i===sections.length-1) curb(edge(p,'west'),edge(p,'east'),true);
+      if(service && i>0 && i<sections.length-1 && p.east-p.west>.53) shrubs.push(p);
+    }
     const mesh=new T.BufferGeometry();
-    mesh.setAttribute('position',new T.Float32BufferAttribute(bed.positions,3));
-    mesh.setAttribute('uv',new T.Float32BufferAttribute(bed.uv,2));
-    mesh.setIndex(bed.indices);
+    mesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    mesh.setIndex(indices);
     mesh.computeVertexNormals();
-    group.add(new T.Mesh(mesh,material(0x687748)));
+    group.add(new T.Mesh(mesh,material(0x79844d)));
   }
+  if(!shrubs.length) return;
+  const foliage=material(0xf0f1d9).clone();
+  sway(foliage,'transformed.x += (position.y + 0.5) * wave * windStrength * 0.085;');
+  const plants=new T.InstancedMesh(new T.IcosahedronGeometry(.5,1),foliage,shrubs.length*3);
+  const plant=new T.Object3D();
+  const greens=[0x668548,0x8ba45a,0x9bab62].map(color=>new T.Color(color));
+  shrubs.forEach(({west,east,y,z},i)=>{
+    const width=east-west;
+    for(let j=0;j<3;j++) {
+      const size=.86+.14*Math.sin(i*1.3+j*2.2);
+      plant.position.set((east+west)/2+(j-1)*width*.20,y+.22+(j===1?.055:0),z+(1-j)*.36);
+      plant.rotation.y=i+j*.8;
+      plant.scale.set(Math.min(.6,width*.50)*size,(j===1?.44:.31)*size,.62*size);
+      plant.updateMatrix();
+      plants.setMatrixAt(i*3+j,plant.matrix);
+      plants.setColorAt(i*3+j,greens[(i+j)%greens.length]);
+    }
+  });
+  group.add(plants);
 }
 
 function gateArtwork(kind) {

@@ -79,10 +79,10 @@ function paintLebakApproaches(structure, northLimit, southLimit) {
       for(const side of [-1,1]) {
         const edge=s=>side*(roadWidth(road,s)*.5-.25);
         if(side<0 && (road===north || road===south)) {
-          // A broken line separates the main lanes from the adjoining service lane.
+          // Mark the main carriageway outside the junction mouths.
           const from=road===north?start+20:start;
           const to=road===south?end-23:end;
-          for(let dash=from;dash+3.6<=to;dash+=9) ribbon(structure,road,dash,dash+3.6,.11,paint,edge,.032);
+          ribbon(structure,road,from,to,.11,paint,edge,.032);
           continue;
         }
         if(side<0 && road===link) continue;
@@ -1480,7 +1480,7 @@ export function createScene() {
   buildPhotoLandmarks(structure);
   buildRoadsideStalls(structure,night);
   buildDirectionalSigns(structure);
-  buildArterialMedian(structure,box,material);
+  buildArterialMedian(structure,{box,material,sway:(m,shape)=>swayMaterial(m,wind,shape)});
   buildBdamiBridge(structure,{box,material,beam,concrete});
   buildSundaneseGate(structure,{box,material,beam});
   buildNovotelRoundabout(structure,{box,material,asphalt});

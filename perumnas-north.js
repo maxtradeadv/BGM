@@ -329,17 +329,8 @@ function plantSmallTree(parent,p,height,{beam,trees},trunkWidth=.28) {
   }
 }
 
-function plantedMedian(structure,night,{box,ribbon,beam,glow,lampPositions,trees,random}) {
+function plantedMedian(structure,night,{box,beam,glow,lampPositions,trees,random}) {
   const median=perumnasMedian;
-  ribbon(structure,median,0,median.length,median.width,0x6c7748,0,.095);
-  for(let s=0;s<median.length;s+=1.8) {
-    const length=Math.min(1.8,median.length-s);
-    for(const side of [-1,1]) {
-      const p=roadPose(median,s+length/2,side*(median.width/2-.045));
-      const curb=box(structure,Math.round(s/1.8)%2?0xd2cebb:0x41463f,p.x,p.y+.059,p.z,length+.008,.14,.09);
-      curb.rotation.y=-p.yaw;
-    }
-  }
   for(let s=10;s<median.length-6;s+=17) {
     const p=roadPose(median,s);
     plantSmallTree(structure,{...p,y:p.y+.095},3.7+random()*.72,{beam,trees},.14);
