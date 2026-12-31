@@ -197,7 +197,7 @@ test('the junction pavement connects both straight approaches without extending 
   assert.ok(roadsideFootprintClear({...kiosk,width:9,depth:7}));
 });
 
-test('the opening at Lebak Sari connects the restaurant gate across the road',()=>{
+test('Lebak Sari has a paved entrance on its side of the continuous divider',()=>{
   const gate=perumnasJunction.pavilion;
   for(let t=11;t<=27;t+=1.25) {
     for(const along of [-16,-13.55,-11]) {
@@ -206,7 +206,7 @@ test('the opening at Lebak Sari connects the restaurant gate across the road',()
       assert.ok(drivableSurface({x,z},-.08));
     }
   }
-  for(let x=110;x<=151;x+=2) {
+  for(let x=110;x<=130;x+=2) {
     assert.ok(drivableSurface({x,z:-307-(x-110)*.26},-.1));
   }
   for(let z=arterialRange.start+17;z<perumnasJunction.medianRestart;z+=2) assert.equal(arterialPlanting(z)[0],null);
@@ -240,12 +240,14 @@ test('Shell and Rosela use paved slow lanes outside a half-meter planted median'
     const x=site.x+localX*cos-localZ*sin,z=site.z+localX*sin+localZ*cos;
     assert.ok(roadsideFootprintClear({x,z,width,depth,yaw:site.yaw}));
   }
-  const north=roadById['loop-24'],south=roadById['loop-25'];
+  const north=roadById['loop-24'],south=roadById['loop-25'],through=roadById['lebak-through'];
   for(let s=6;s<perumnasMedian.length-6;s+=11){
     const p=roadPose(perumnasMedian,s);
-    const gap=[north,south].reduce((width,road)=>width+projectOnRoad(road,p).distance-road.width/2,0);
+    const east=p.z<-334?south:through;
+    const gap=[north,east].reduce((width,road)=>width+projectOnRoad(road,p).distance-road.width/2,0);
     assert.ok(Math.abs(gap-.50)<.025);
     assert.equal(drivableSurface(p,.45),null);
+    if(p.z>=-342) continue;
     for(const [main,slow] of [[north,roadById['rosela-slow']],[south,roadById['shell-slow']]]) {
       const a=roadPose(main,projectOnRoad(main,p).s);
       const b=roadPose(slow,projectOnRoad(slow,p).s);
@@ -264,4 +266,23 @@ test('Shell and Rosela use paved slow lanes outside a half-meter planted median'
     }
   }
   assert.equal(drivableSurface(panoramaPoints[23].views[0].camera).road.id,north.id);
+});
+
+test('both lanes continue from Shell through Lebak without steering off the straight alignment',()=>{
+  const shell=roadById['loop-25'],after=roadById['loop-2'];
+  const straight=roadPose(shell,shell.length-120);
+  const beforeJunction=shell.length-120;
+  for(let traveled=0;traveled<=148;traveled++) {
+    for(const side of [-2,2]) {
+      const p={x:straight.x+Math.cos(straight.yaw)*traveled-Math.sin(straight.yaw)*side,
+        z:straight.z+Math.sin(straight.yaw)*traveled+Math.cos(straight.yaw)*side};
+      assert.ok(drivableSurface(p,-.55),JSON.stringify(p));
+      if(traveled<120) assert.ok(projectOnRoad(shell,p).s>=beforeJunction-1);
+    }
+  }
+  const link=roadById['lebak-through'];
+  const beginning=roadPose(after,0);
+  const joining=roadPose(link,projectOnRoad(link,beginning).s);
+  assert.ok(Math.hypot(beginning.x-joining.x,beginning.z-joining.z)<.01);
+  assert.ok(Math.abs(beginning.yaw-joining.yaw)<.005);
 });

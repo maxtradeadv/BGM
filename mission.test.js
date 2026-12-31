@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clock,initialTraffic,point,roadLayout,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
-import { bdamiWorks,beforePerumnasFrontageById,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
+import { clock,fleet,initialTraffic,point,roadLayout,stepTraffic,trafficBodies,trafficRoutes,upgradeSession } from './mission.js';
+import { bdamiWorks,beforeLebakRealignmentById,beforePerumnasFrontageById,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
+import { vehicleBodies,vehiclesOverlap } from './vehicle-collision.js';
 
 function run(state,steps,cones=[]) {
   for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
@@ -78,6 +79,23 @@ test('a complete barrier row increases delay where no bypass remains', () => {
   assert.ok(run(setup(),90,row).delay>run(setup(),90).delay);
 });
 
+test('traffic brakes for the player and resumes when the road clears',()=>{
+  const road=roadById['loop-12'];
+  const state=initialTraffic();
+  const truck=seededCar('truck',0,road.id,28,8);
+  state.cars.push(truck);
+  state.id=1;
+  const parked=vehicleBodies(roadPose(road,40),fleet.pickup.body);
+  for(let i=0;i<95;i++) {
+    stepTraffic(state,.05,[],parked);
+    assert.equal(vehiclesOverlap(trafficBodies(truck),parked),false);
+  }
+  assert.ok(truck.s>32 && truck.s<36);
+  assert.ok(truck.speed<.05);
+  run(state,70);
+  assert.ok(truck.s>42);
+});
+
 test('existing saves follow the corrected arterial without losing positions or traffic',()=>{
   const road=originalLoopById['loop-2'];
   const driver=roadPose(road,road.length*.65,-1.9);
@@ -135,6 +153,15 @@ test('the previous layout restores vehicles onto the narrowed corridor and its r
   assert.equal(drivableSurface(updated.cones[0]).road.id,former.id);
   assert.equal(drivableSurface(point(updated.live.cars[0])).road.id,former.id);
   assert.ok(Math.abs(updated.live.cars[0].s/roadById[former.id].length-.53)<.001);
+});
+
+test('a saved driver on the Shell slow lane migrates after the Lebak realignment',()=>{
+  const road=beforeLebakRealignmentById['shell-slow'];
+  const live=initialTraffic();
+  const saved={version:3,roadLayout:5,driver:roadPose(road,road.length*.55),cones:[],live,reference:live};
+  const migrated=upgradeSession(saved);
+  assert.equal(migrated.roadLayout,roadLayout);
+  assert.equal(drivableSurface(migrated.driver).road.id,road.id);
 });
 
 test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {

@@ -1,11 +1,12 @@
 import * as T from 'three';
-import { clock, fleet, initialTraffic, mission, point, roadLayout, stepTraffic, trailerAngle, upgradeSession } from './mission.js';
+import { clock, fleet, initialTraffic, mission, nearbyTrafficBodies, point, roadLayout, stepTraffic, trailerAngle, upgradeSession } from './mission.js';
 import { barrierMesh, createScene, vehicle } from './scene.js';
 import { freeRoad, guideContact, localPoint, dropPath, pushTarget } from './cone-operations.js';
 import { drivableSurface, panoramaPoints, roadById, roadPose } from './corridor.js';
 import { createMinimap } from './minimap.js';
 import { createPost } from './atmosphere.js';
 import { skyAt } from './weather.js';
+import { mixVehicleAngle, mixVehiclePose, vehicleBodies, vehicleMotionFraction, vehiclesOverlap } from './vehicle-collision.js';
 import './style.css';
 
 const get = id => document.getElementById(id);
@@ -77,6 +78,9 @@ let previewTime = 0;
 let previewTraffic = initialTraffic();
 let accumulator = 0;
 const cars = new Map();
+const previousTraffic = new Map();
+let previousDriver = previewPose;
+let blockedDirection = 0;
 const coneLayer = new T.Group();
 scene.add(coneLayer);
 const keys = new Set();
@@ -151,6 +155,7 @@ function updateCameraButton() {
 
 function start(saved) {
   session = saved;
+  previousDriver = {...session.driver};
   running = true;
   job = null;
   clearDriveInput();
@@ -284,16 +289,21 @@ addEventListener('keydown', event => {
     openMap(false);
   }
 });
-addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
+addEventListener('keyup',event=>{
+  keys.delete(event.key.toLowerCase());
+  releaseImpactBrake();
+});
 function releaseDrivePointer(id) {
   const button=touchDrive.get(id);
   if(!button) return;
   touchDrive.delete(id);
+  releaseImpactBrake();
   if(![...touchDrive.values()].includes(button)) button.classList.remove('is-held');
   if(button.hasPointerCapture(id)) button.releasePointerCapture(id);
 }
 
 function clearDriveInput() {
+  blockedDirection = 0;
   keys.clear();
   for(const id of touchDrive.keys()) releaseDrivePointer(id);
 }
@@ -352,26 +362,31 @@ function finishJob() {
 
 const pressed = (...list) => list.some(key=>keys.has(key)) ||
   [...touchDrive.values()].some(button=>list.includes(button.dataset.key));
+function releaseImpactBrake() {
+  if(blockedDirection===0) return;
+  const held=blockedDirection>0?pressed('w','arrowup'):pressed('s','arrowdown');
+  if(!held) blockedDirection=0;
+}
+
 function drive(dt) {
   const p = session.driver;
+  const before = { ...p };
   const spec = fleet[session.model];
   const accelerator = Number(pressed('w', 'arrowup')) - Number(pressed('s', 'arrowdown'));
   const steering = Number(pressed('d', 'arrowright')) - Number(pressed('a', 'arrowleft'));
   const workSpeed = mode === 'drive' ? (accelerator < 0 ? 5 : spec.speed) : 2.65;
-  const desired = keys.has(' ') ? 0 : accelerator * workSpeed;
+  const desired = keys.has(' ') || accelerator===blockedDirection ? 0 : accelerator * workSpeed;
   p.speed += T.MathUtils.clamp(desired - p.speed, -dt * (keys.has(' ') ? 14 : 7), dt * 6);
-  p.yaw += steering * dt * (session.model === 'truck' ? .99 : 1.28) * T.MathUtils.clamp(p.speed / 3, -1, 1);
-  const next = localPoint(p,p.speed*dt,0);
-  const surface = drivableSurface(next,.45);
-  if (!surface) {
-    p.speed=0;
-    return;
-  }
-  const before = { ...p };
-  p.x = next.x;
-  p.z = next.z;
-  p.y = surface.y;
-  operateGuide(before,Math.hypot(next.x-before.x,next.z-before.z)*Math.sign(p.speed),spec);
+  const yaw=p.yaw+steering*dt*(session.model==='truck'?.99:1.28)*T.MathUtils.clamp(p.speed/3,-1,1);
+  const next=localPoint({...p,yaw},p.speed*dt,0);
+  const surface=drivableSurface(next,.45);
+  const proposed=surface?{...next,y:surface.y,yaw}:{...p,yaw};
+  const fraction=vehicleMotionFraction(before,proposed,spec.body,nearbyTrafficBodies(session.live.cars,p));
+  Object.assign(p,mixVehiclePose(before,proposed,fraction));
+  const advance=Math.hypot(p.x-before.x,p.z-before.z);
+  if(advance>0) operateGuide(before,advance*Math.sign(p.speed),spec);
+  if(fraction<1 && accelerator*p.speed>0) blockedDirection=accelerator;
+  if(!surface || fraction<1) p.speed=0;
 }
 
 const palette = [0xf0eee2, 0x829d98, 0xa24f40, 0xe2af47, 0x647982, 0x4d5554];
@@ -385,8 +400,16 @@ function setVehicleShadows(model) {
 function clearTraffic() {
   for (const mesh of cars.values()) scene.remove(mesh);
   cars.clear();
+  previousTraffic.clear();
 }
-function drawTraffic(traffic, lamp) {
+function snapshotTraffic(traffic) {
+  previousTraffic.clear();
+  for(const car of traffic.cars) {
+    const pose=point(car);
+    previousTraffic.set(car.id,{pose,angle:car.type==='container'?trailerAngle(car,pose):0});
+  }
+}
+function drawTraffic(traffic, lamp, alpha) {
   const active = new Set();
   for (const car of traffic.cars) {
     const pose = point(car);
@@ -399,11 +422,14 @@ function drawTraffic(traffic, lamp) {
       cars.set(car.id, mesh);
     }
     const mesh = cars.get(car.id);
-    worldPosition(mesh.position,pose,.025);
-    mesh.rotation.set(0,-pose.yaw,0);
+    const previous=previousTraffic.get(car.id);
+    const display=previous?mixVehiclePose(previous.pose,pose,alpha):pose;
+    worldPosition(mesh.position,display,.025);
+    mesh.rotation.set(0,-display.yaw,0);
     mesh.userData.lights.visible = lamp > .15;
     if(mesh.userData.trailer){
-      mesh.userData.trailer.rotation.y=trailerAngle(car,pose);
+      const angle=trailerAngle(car,pose);
+      mesh.userData.trailer.rotation.y=previous?mixVehicleAngle(previous.angle,angle,alpha):angle;
       mesh.userData.trailerLights.visible=mesh.userData.lights.visible;
     }
   }
@@ -590,9 +616,11 @@ renderer.setAnimationLoop(now => {
   accumulator += dt;
   while (accumulator >= .05) {
     accumulator -= .05;
+    snapshotTraffic(running?session.live:previewTraffic);
     if (running) {
+      previousDriver={...session.driver};
       if (!selectedPanorama) drive(.05);
-      stepTraffic(session.live, .05, session.cones);
+      stepTraffic(session.live,.05,session.cones,vehicleBodies(session.driver,fleet[session.model].body));
       stepTraffic(session.reference, .05, []);
       if (job && (job.remaining -= .05) <= 0) finishJob();
     } else {
@@ -600,16 +628,32 @@ renderer.setAnimationLoop(now => {
       stepTraffic(previewTraffic, .05, []);
       if (previewTime >= 75) {
         previewTraffic = initialTraffic();
+        previousTraffic.clear();
         previewTime = 0;
       }
     }
   }
 
   const p = session.driver;
-  const display = running ? p : previewPose;
+  const alpha=accumulator/.05;
+  let trafficAlpha=alpha;
+  let display=running?mixVehiclePose(previousDriver,p,alpha):previewPose;
+  const spec = fleet[session.model];
+  if(running && !selectedPanorama) {
+    const overlaps=(pose,t)=>vehiclesOverlap(vehicleBodies(pose,spec.body),
+      nearbyTrafficBodies(session.live.cars,pose,previousTraffic,t));
+    if(overlaps(display,alpha)) {
+      // Use the physics step order when simultaneous interpolation crosses another body.
+      display=mixVehiclePose(previousDriver,p,Math.min(1,2*alpha));
+      trafficAlpha=Math.max(0,2*alpha-1);
+      if(overlaps(display,trafficAlpha)) {
+        display=p;
+        trafficAlpha=1;
+      }
+    }
+  }
   worldPosition(player.position,display);
   player.rotation.y = -display.yaw;
-  const spec = fleet[session.model];
   player.userData.guide.rotation.x = .31;
   player.userData.guide.visible = !running || mode === 'place' || job?.action === 'place';
   player.userData.front.visible = mode === 'move' || job?.action === 'move';
@@ -648,7 +692,7 @@ renderer.setAnimationLoop(now => {
     worldPosition(cameraGoal,localPoint(p,-13,19),23);
     worldPosition(target,localPoint(p,7,0));
   } else {
-    const viewpoint = { ...p, yaw:p.yaw+orbitYaw };
+    const viewpoint = { ...display, yaw:display.yaw+orbitYaw };
     const back = localPoint(viewpoint,-7.7*Math.cos(orbitPitch),-.85);
     const ahead = localPoint(viewpoint,13,-.25);
     worldPosition(cameraGoal,back,2.85+Math.sin(orbitPitch)*6.5);
@@ -666,7 +710,7 @@ renderer.setAnimationLoop(now => {
   worldPosition(sunFocus,focus);
   const lamp = corridor.update(dt, camera, weather, sunFocus);
   player.userData.lights.visible = lamp > .15;
-  drawTraffic(running ? session.live : previewTraffic, lamp);
+  drawTraffic(running ? session.live : previewTraffic, lamp, trafficAlpha);
   if (running && now - hudTime > 160) {
     updateHud();
     get('weather').textContent = weather.label;

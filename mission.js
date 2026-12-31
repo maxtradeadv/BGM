@@ -1,7 +1,8 @@
-import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforePerumnasFrontageById, beforePerumnasTurnById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeStraightLebakById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { containerDimensions, mixVehicleAngle, mixVehiclePose, vehicleBodies, vehicleMotionFraction, vehiclesOverlap } from './vehicle-collision.js';
 
-export const roadLayout=5;
-export const containerDimensions={width:2.49,cabFront:2.65,hinge:1.45,trailerRear:11.25,trailerAxle:9.57};
+export const roadLayout=7;
+export { containerDimensions };
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
 
@@ -21,8 +22,17 @@ export const mission = {
 };
 
 export const fleet = {
-  pickup: { name: 'Pickup Kun', capacity: 16, speed: 17, halfLength: 2.1, channel: 1.05, dropWidth: 2.15 },
-  truck: { name: 'Truk Kun', capacity: 36, speed: 13, halfLength: 3.1, channel: 1.35, dropWidth: 2.25 },
+  pickup: { name: 'Pickup Kun', capacity: 16, speed: 17, halfLength: 2.1, channel: 1.05, dropWidth: 2.15,
+    body:{front:2.24,rear:2.24,width:2.05} },
+  truck: { name: 'Truk Kun', capacity: 36, speed: 13, halfLength: 3.1, channel: 1.35, dropWidth: 2.25,
+    body:{front:3.23,rear:3.23,width:2.57} },
+};
+
+const trafficModels={
+  car:{front:2.49,rear:2.45,width:2.10,mirrors:{front:1.24,rear:.83,width:2.42}},
+  truck:{front:3.43,rear:3.44,width:2.45,mirrors:{front:2.91,rear:2.60,width:3.16}},
+  bike:{front:1.10,rear:1.04,width:.74},
+  container:{front:2.73,rear:2.5,width:2.49,trailer:true,mirrors:{front:2.41,rear:2.10,width:3.16}},
 };
 
 const legacyPatterns = [
@@ -86,6 +96,27 @@ export function trailerAngle(car, tractor) {
   const z=tractor.z-Math.sin(tractor.yaw)*containerDimensions.hinge;
   const yaw=Math.atan2(z-rear.z,x-rear.x);
   return Math.atan2(Math.sin(tractor.yaw-yaw),Math.cos(tractor.yaw-yaw));
+}
+
+function trafficPose(car) {
+  const pose=point(car);
+  const angle=car.type==='container'?trailerAngle(car,pose):0;
+  return {pose,angle};
+}
+
+export function trafficBodies(car,p=trafficPose(car)) {
+  return vehicleBodies(p.pose,trafficModels[car.type]??trafficModels.car,p.angle);
+}
+
+export function nearbyTrafficBodies(cars,location,previous,alpha=1) {
+  return cars.flatMap(car=>{
+    const pose=point(car);
+    if(Math.abs(pose.x-location.x)>22 || Math.abs(pose.z-location.z)>22) return [];
+    const angle=car.type==='container'?trailerAngle(car,pose):0;
+    const prior=previous?.get(car.id);
+    return trafficBodies(car,prior?{pose:mixVehiclePose(prior.pose,pose,alpha),
+      angle:mixVehicleAngle(prior.angle,angle,alpha)}:{pose,angle});
+  });
 }
 
 export function initialTraffic(includeBridgeQueue=false) {
@@ -174,7 +205,7 @@ function spawn(state,dt) {
   });
 }
 
-export function stepTraffic(state, dt, barriers) {
+export function stepTraffic(state, dt, barriers, driverBodies=[]) {
   state.time += dt;
   spawn(state,dt);
   const lanes = new Map();
@@ -186,6 +217,10 @@ export function stepTraffic(state, dt, barriers) {
   const projected = new Map();
   for (const car of state.cars) list(trafficRoutes[car.route][car.leg]).push(car);
   for (const cars of lanes.values()) cars.sort((a,b) => b.s-a.s);
+  const world=new Map(state.cars.map(car=>{
+    const p=trafficPose(car);
+    return [car,{...p,bodies:trafficBodies(car,p)}];
+  }));
   const completed = new Set();
   for (const car of state.cars.slice().sort((a,b) => b.s-a.s)) {
     const path = trafficRoutes[car.route];
@@ -223,7 +258,6 @@ export function stepTraffic(state, dt, barriers) {
     const obstacles = projected.get(road.id);
     const maneuver = avoidBarrier(car,hop,road,obstacles,nearbyTraffic);
     const shift = Math.max(-2.45*dt,Math.min(2.45*dt,maneuver.offset-car.offset));
-    car.offset += shift;
     limit = Math.min(limit,maneuver.limit);
     const free=cruiseSpeed(car);
     const max=free+(Math.min(free,4.8+(car.id%4)*.52)-free)*work;
@@ -231,10 +265,30 @@ export function stepTraffic(state, dt, barriers) {
       Math.abs(item.lateral)<1.25 && (hop.dir>0 ? road.length-item.s : item.s)<24).length>=2;
     const corner=next && remaining<13 ? road.merge ? (separated?8:5.2) : road.bend?7:max : max;
     const target = Math.min(max,corner,Math.max(0,limit*1.35));
-    car.speed = Math.min(target,car.speed+dt*3);
-    car.steer = Math.atan2(shift/dt,Math.max(3,car.speed))*hop.dir;
-    if (car.s + car.speed*dt < road.length-.08 || mustYield) car.s += car.speed*dt;
-    else if (next) {
+    const speed=Math.min(target,car.speed+dt*3);
+    const distance=speed*dt;
+    const exits=!mustYield && car.s+distance>=road.length-.08;
+    const steer=Math.atan2(shift/dt,Math.max(3,speed))*hop.dir;
+    const inLane=fraction=>({...car,s:Math.min(car.s+distance*fraction,road.length),offset:car.offset+shift*fraction,
+      steer:(car.steer??0)+(steer-(car.steer??0))*fraction});
+    const candidate=inLane(1);
+    if(exits && next) Object.assign(candidate,{leg:car.leg+1,s:0,offset:0,steer:0});
+    const before=world.get(car),after=trafficPose(candidate);
+    const vehicles=[...driverBodies];
+    for(const [other,current] of world) {
+      if(other!==car && Math.abs(current.pose.x-before.pose.x)<25 && Math.abs(current.pose.z-before.pose.z)<25) {
+        vehicles.push(...current.bodies);
+      }
+    }
+    const fraction=vehicleMotionFraction(before.pose,after.pose,trafficModels[car.type]??trafficModels.car,
+      vehicles,[before.angle,after.angle],t=>t===1?after:trafficPose(inLane(t)));
+    car.speed=fraction<1?0:speed;
+    if(!exits || fraction<1) {
+      const move=inLane(fraction);
+      car.s=move.s;
+      car.offset=move.offset;
+      car.steer=move.steer;
+    } else if (next) {
       cars.splice(cars.indexOf(car),1);
       car.s = 0;
       car.leg++;
@@ -244,7 +298,12 @@ export function stepTraffic(state, dt, barriers) {
     } else {
       completed.add(car);
       cars.splice(cars.indexOf(car),1);
+      world.delete(car);
       state.passed++;
+    }
+    if(!completed.has(car)) {
+      const p=trafficPose(car);
+      world.set(car,{...p,bodies:trafficBodies(car,p)});
     }
     state.delay += dt*(1-car.speed/max);
   }
@@ -254,9 +313,13 @@ export function stepTraffic(state, dt, barriers) {
     const lane = list(trafficRoutes[i][0]);
     const last = lane.at(-1);
     if (waiting.length && (!last || last.s > gap(last)+2)) {
+      const spawnBodies=trafficBodies(waiting[0]);
+      if(vehiclesOverlap(spawnBodies,driverBodies) || [...world.values()].some(p=>vehiclesOverlap(spawnBodies,p.bodies))) return;
       const car = waiting.shift();
       lane.push(car);
       state.cars.push(car);
+      const p=trafficPose(car);
+      world.set(car,{...p,bodies:spawnBodies});
     }
   });
 }
@@ -343,7 +406,8 @@ function moveTrafficFromPreviousLayout(state,oldRoads) {
 export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
-    const layouts={2:previousLoopById,3:beforePerumnasTurnById,4:beforePerumnasFrontageById};
+    const layouts={2:previousLoopById,3:beforePerumnasTurnById,4:beforePerumnasFrontageById,
+      5:beforeLebakRealignmentById,6:beforeStraightLebakById};
     const oldRoads=layouts[saved.roadLayout]??originalLoopById;
     return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
       cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),

@@ -377,7 +377,6 @@ function roundPerumnasJoin(before,after,reach) {
 roundPerumnasJoin(loopRoads[23],loopRoads[24],16);
 roundPerumnasJoin(loopRoads[24],loopRoads[25],15);
 loopRoads[24].width=9.1;
-loopRoads[24].deck='concrete';
 
 const perumnasOut=loopRoads[23],perumnasBack=loopRoads[24];
 const northSurvey={...perumnasOut},southSurvey={...perumnasBack};
@@ -410,19 +409,19 @@ function tightenPerumnasRoad(road,survey,sign) {
 tightenPerumnasRoad(perumnasOut,surveyWest,-1);
 tightenPerumnasRoad(perumnasBack,surveyEast,1);
 
-const medianPoints=[northAxis(dividedNorth),northAxis(dividedSouth)];
+const medianNorth=-474,medianSouth=-310;
+const medianPoints=[northAxis(medianNorth),northAxis(medianSouth)];
 export const perumnasMedian={points:medianPoints,length:measure(medianPoints),width:perumnasMedianWidth};
 
-function slowLane(id,main,northbound) {
-  const southEnd=northbound?-330:-343;
+function slowLane(id,main,northbound,northEnd,southEnd) {
   const stationAt=z=>{
     for(let i=1;i<main.points.length;i++) {
       const a=main.points[i-1],b=main.points[i];
       if(northbound?(a.z>=z && z>b.z):(a.z<=z && z<b.z)) return a.s+(b.s-a.s)*(z-a.z)/(b.z-a.z);
     }
   };
-  const start=stationAt(northbound?southEnd:transitionNorth);
-  const end=stationAt(northbound?transitionNorth:southEnd);
+  const start=stationAt(northbound?southEnd:northEnd);
+  const end=stationAt(northbound?northEnd:southEnd);
   const width=6.4,count=Math.ceil((end-start)/1.8);
   const points=Array.from({length:count+1},(_,i)=>{
     const s=start+(end-start)*i/count;
@@ -430,13 +429,11 @@ function slowLane(id,main,northbound) {
     const taper=smoothstep((s-start)/15)*smoothstep((end-s)/15);
     return roadPose(main,s,-offset*taper);
   });
-  const lane={id,points,length:measure(points),width,oneWay:true,frontage:true,slowLane:true,deck:'concrete',district:'town'};
-  roads.push(lane);
-  return lane;
+  return {id,points,length:measure(points),width,oneWay:true,frontage:true,slowLane:true,deck:'concrete',district:'town'};
 }
 
-const roselaSlow=slowLane('rosela-slow',perumnasOut,true);
-const shellSlow=slowLane('shell-slow',perumnasBack,false);
+const formerRoselaSlow=slowLane('rosela-slow',perumnasOut,true,transitionNorth,-330);
+const formerShellSlow=slowLane('shell-slow',perumnasBack,false,transitionNorth,-343);
 
 const frontageStart=arterialStart+52;
 const frontageEnd=novotelZ-64;
@@ -494,32 +491,36 @@ export const perumnasNorth={
   ],
 };
 
+function bezierRoad(start,a,b,end,count) {
+  return Array.from({length:count+1},(_,i)=>{
+    const t=i/count;
+    const first=mix(start,a,t),middle=mix(a,b,t),last=mix(b,end,t);
+    return mix(mix(first,middle,t),mix(middle,last,t),t);
+  });
+}
+
+const along=(p,distance)=>({...p,x:p.x+Math.cos(p.yaw)*distance,z:p.z+Math.sin(p.yaw)*distance});
+
 function forecourtAccess(id,road,target,lead,width) {
   const merge=projectOnRoad(road,target);
   const start=roadPose(road,Math.max(0,merge.s-lead),-road.width/2+1.35);
-  const tangent=(p,m)=>({...p,x:p.x+Math.cos(p.yaw)*m,z:p.z+Math.sin(p.yaw)*m});
   const distance=Math.hypot(start.x-target.x,start.z-target.z);
-  const a=tangent(start,Math.min(lead*.7,distance*.37));
-  const b=tangent(target,-Math.min(lead*.64,distance*.34));
-  const points=Array.from({length:25},(_,i)=>{
-    const t=i/24;
-    const first=mix(start,a,t),middle=mix(a,b,t),last=mix(b,target,t);
-    return mix(mix(first,middle,t),mix(middle,last,t),t);
-  });
-  const access={id,points,length:measure(points),width,deck:'concrete',access:true,district:'town'};
-  roads.push(access);
-  return access;
+  const a=along(start,Math.min(lead*.7,distance*.37));
+  const b=along(target,-Math.min(lead*.64,distance*.34));
+  const points=bezierRoad(start,a,b,target,24);
+  return {id,points,length:measure(points),width,deck:'concrete',access:true,district:'town'};
 }
 
 const shellEntrance=roadPose(southSurvey,58,-18.35);
 const hospital=perumnasNorth.hospital;
 const hospitalEntrance={x:hospital.x-12*Math.cos(hospital.yaw)-9*Math.sin(hospital.yaw),
   z:hospital.z-12*Math.sin(hospital.yaw)+9*Math.cos(hospital.yaw),y:hospital.y,yaw:hospital.yaw-Math.PI/2};
-const northAccess=[forecourtAccess('shell-access',shellSlow,{...shellEntrance,yaw:shellEntrance.yaw-Math.PI/2},10,6.7),
-  forecourtAccess('rosela-access',roselaSlow,hospitalEntrance,5.5,5.45)];
+const shellTarget={...shellEntrance,yaw:shellEntrance.yaw-Math.PI/2};
+const formerAccess=[forecourtAccess('shell-access',formerShellSlow,shellTarget,10,6.7),
+  forecourtAccess('rosela-access',formerRoselaSlow,hospitalEntrance,5.5,5.45)];
 export const beforePerumnasFrontageById=Object.fromEntries([
-  ...loopRoads.map(road=>road===perumnasOut?northSurvey:road===perumnasBack?southSurvey:road),
-  ...northAccess.map((road,i)=>{
+  ...loopRoads.map(road=>road===perumnasOut?northSurvey:road===perumnasBack?southSurvey:{...road}),
+  ...formerAccess.map((road,i)=>{
     const [main,station,radius]=i===0?[southSurvey,48,10]:[northSurvey,40,8.5];
     const lateral=-main.width/2+1.9;
     const points=Array.from({length:17},(_,j)=>{
@@ -530,7 +531,83 @@ export const beforePerumnasFrontageById=Object.fromEntries([
     return {...road,points,length:measure(points),width:6.7};
   }),
 ].map(road=>[road.id,road]));
+export const beforeLebakRealignmentById=Object.fromEntries(
+  [...loopRoads,formerRoselaSlow,formerShellSlow,...formerAccess].map(road=>[road.id,{...road}]),
+);
+
+function straightPerumnasPoint(z,road,side) {
+  const center=northAxis(z);
+  return {...center,x:center.x+side*(road.width+perumnasMedianWidth)*Math.hypot(1,perumnasSlope)/2};
+}
+
+function rebuildLebakLane(road,survey,northbound,endZ) {
+  const turnStart=-487;
+  const count=Math.ceil((endZ-turnStart)/2);
+  const stem=Array.from({length:count+1},(_,i)=>{
+    const z=turnStart+(endZ-turnStart)*i/count;
+    const weight=smoothstep((z-turnStart)/(medianNorth-turnStart));
+    return mix(pointAtZ(survey,z),straightPerumnasPoint(z,road,northbound?-1:1),weight);
+  });
+  const cap=road.points.filter(p=>p.z<turnStart);
+  road.points=(northbound?[...stem.reverse(),...cap]:[...cap,...stem]).map(p=>({...p}));
+  road.length=measure(road.points);
+}
+
+const lebakNorthbound=loopRoads[22];
+const lebakJoinZ=lebakNorthbound.points.at(-1).z;
+rebuildLebakLane(perumnasOut,surveyWest,true,lebakJoinZ);
+rebuildLebakLane(perumnasBack,surveyEast,false,-329);
+
+const oldNorth=lebakNorthbound.points.slice().reverse();
+const blendEnd=-274;
+const northConnector=Array.from({length:24},(_,i)=>{
+  const z=blendEnd+(lebakJoinZ-blendEnd)*i/23;
+  const weight=smoothstep((blendEnd-z)/(blendEnd-lebakJoinZ));
+  return mix(pointAtZ(oldNorth,z),straightPerumnasPoint(z,perumnasOut,-1),weight);
+});
+lebakNorthbound.points=[...lebakNorthbound.points.filter(p=>p.z>blendEnd),...northConnector].map(p=>({...p}));
+lebakNorthbound.length=measure(lebakNorthbound.points);
+locations.get(perumnasOut.from).point=perumnasOut.points[0];
+
+const perumnasBoulevardEntry=loopRoads[25];
+const originalBoulevardStart=perumnasBoulevardEntry.points[0].x;
+const branchFrom=roadPose(perumnasBack,perumnasBack.length);
+const branchTo=roadPose(perumnasBoulevardEntry,23);
+const branch=bezierRoad(branchFrom,along(branchFrom,19),along(branchTo,-17),branchTo,30);
+perumnasBoulevardEntry.points=[...branch,...perumnasBoulevardEntry.points.filter(p=>p.s>23)].map(p=>({...p}));
+perumnasBoulevardEntry.length=measure(perumnasBoulevardEntry.points);
+locations.get(perumnasBoulevardEntry.from).point=perumnasBoulevardEntry.points[0];
+
+const throughPoints=[straightPerumnasPoint(-338,perumnasBack,1),straightPerumnasPoint(medianSouth,perumnasBack,1)];
+const lebakThrough={id:'lebak-through',points:throughPoints,length:measure(throughPoints),width:perumnasBack.width,
+  access:true,district:'town'};
+
+const lebakSouthbound=loopRoads[1],boulevardExit=loopRoads[0];
+const beforeStraightLebak=[lebakSouthbound,boulevardExit].map(road=>[road.id,{...road}]);
+const southJoinZ=lebakSouthbound.points[0].z;
+const southStraightEnd=-301,southBlendEnd=-268;
+const southSurveyAtLebak=lebakSouthbound.points;
+const southConnector=Array.from({length:25},(_,i)=>{
+  const z=southJoinZ+(southBlendEnd-southJoinZ)*i/24;
+  const weight=smoothstep((z-southStraightEnd)/(southBlendEnd-southStraightEnd));
+  return mix(straightPerumnasPoint(z,perumnasBack,1),pointAtZ(southSurveyAtLebak,z),weight);
+});
+lebakSouthbound.points=[...southConnector,...southSurveyAtLebak.filter(p=>p.z>southBlendEnd)].map(p=>({...p}));
+lebakSouthbound.length=measure(lebakSouthbound.points);
+boulevardExit.points=[...boulevardExit.points.slice(0,-1),{...lebakSouthbound.points[0]}];
+boulevardExit.length=measure(boulevardExit.points);
+locations.get(lebakSouthbound.from).point=lebakSouthbound.points[0];
+for(const road of [lebakThrough,perumnasOut,perumnasBack,lebakSouthbound,lebakNorthbound,boulevardExit,perumnasBoulevardEntry]) {
+  road.worldPaving=true;
+}
+
+const roselaSlow=slowLane('rosela-slow',perumnasOut,true,-483,-312);
+const shellSlow=slowLane('shell-slow',perumnasBack,false,-483,-330);
+const northAccess=[forecourtAccess('shell-access',shellSlow,shellTarget,10,6.7),
+  forecourtAccess('rosela-access',roselaSlow,hospitalEntrance,8,5.45),lebakThrough];
+roads.push(roselaSlow,shellSlow,...northAccess);
 const drivingRoads=[...loopRoads,...frontageRoads,roselaSlow,shellSlow,...northAccess];
+export const beforeStraightLebakById=Object.fromEntries([...drivingRoads.map(road=>[road.id,{...road}]),...beforeStraightLebak]);
 const drivingBounds=drivingRoads.map(road=>({
   road,halfWidth:(road.arterial?road.width+5.4:Math.max(road.width,road.apron??0))/2,
   minX:Math.min(...road.points.map(p=>p.x)),maxX:Math.max(...road.points.map(p=>p.x)),
@@ -645,13 +722,19 @@ export function projectOnRoad(road, point) {
 }
 
 export function roadWidth(road,station) {
+  if(road.id==='loop-2' || road.id==='loop-23') {
+    const z=roadPose(road,station).z;
+    const extra=novotelApproachExtraWidth(z);
+    const base=road.id==='loop-2'?perumnasBack.width:perumnasOut.width;
+    return base+(road.width+extra-base)*smoothstep((z-southStraightEnd)/(southBlendEnd-southStraightEnd));
+  }
   if (road.arterial) return road.width+novotelApproachExtraWidth(roadPose(road,station).z);
   const blend=road.apron?Math.max(0,1-station/30):0;
   return road.width+((road.apron??road.width)-road.width)*blend;
 }
 
 const [surveyBoulevardWest,boulevardEast]=positions([[719,0],[782,0]].map(photoPixel)).map(p=>p.x);
-const boulevardWest=Math.max(surveyBoulevardWest,roadById['loop-26'].points[0].x+.1);
+const boulevardWest=Math.max(surveyBoulevardWest,originalBoulevardStart+.1);
 export const perumnasBoulevard={ west:boulevardWest,east:boulevardEast };
 
 function roadAtEast(road,x) {
@@ -695,8 +778,7 @@ function lebakGatePoint(along,across) {
 }
 export const perumnasJunction = {
   center:lebakJunctionCenter,
-  outline:positions([[689,154],[697,127],[700,117],[708,116],[711,118],[721.25,118],
-    [721.25,138],[708,139],[701,158]].map(photoPixel)).map(p=>[p.x,p.z]),
+  outline:[[144,-336],[162,-341],[172.36,-341],[172.36,-303],[143,-309],[136,-313]],
   crossing:[lebakGatePoint(-18.1,10),lebakGatePoint(-9.15,10),lebakGatePoint(-9.15,26),
     [124,-314],[146,-326],[156,-324],[156,-311],[135,-307],[120,-303],lebakGatePoint(-18.1,26)],
   medianRestart:lebakJunctionCenter.z+49,
@@ -730,7 +812,7 @@ function onPerumnasApron(point, margin) {
 }
 
 export function drivableSurface(point, extra = 0) {
-  if(point.z>=dividedNorth && point.z<=dividedSouth &&
+  if(point.z>=medianNorth && point.z<=medianSouth &&
     Math.abs(point.x-northAxis(point.z).x)/Math.hypot(1,perumnasSlope)<perumnasMedianWidth/2) return null;
   let best = null;
   for(const {road,halfWidth,minX,maxX,minZ,maxZ} of drivingBounds) {
@@ -836,7 +918,7 @@ const shellApproach=roadPose(shellSlow,projectOnRoad(shellSlow,roadPose(southSur
 const shellCamera={...shellApproach,y:shellApproach.y+2.08,yaw:1.05,lift:.92};
 const lebakSariCamera={x:lebakJunctionCenter.x-12,z:lebakJunctionCenter.z+20,y:1.72,yaw:-2.68,lift:2.45};
 const roselaApproach=roadPose(perumnasOut,26,-.62);
-const roselaCamera={...roselaApproach,y:roselaApproach.y+1.78,yaw:-1.39,lift:1.45};
+const roselaCamera={...roselaApproach,y:roselaApproach.y+1.78,yaw:-1.61,lift:1.45};
 
 export const panoramaPoints=annotatedLoop.map((mark,index)=>{
   const road=loopRoads[index];

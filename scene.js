@@ -2,7 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barrier } from './mission.js';
-import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, bdamiLaneBlend, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, inBdamiWorks, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
+import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, bdamiLaneBlend, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, inBdamiWorks, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, projectOnRoad, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
 import { addAtmosphere, wetReflection } from './atmosphere.js';
 import { buildArterialMedian, buildSundaneseGate } from './arterial.js';
 import { buildBdamiBridge } from './bdami.js';
@@ -37,7 +37,8 @@ function stripGeometry(road, start, end, width, lateral = 0, lift = 0, planar = 
     for (const edge of [center-half,center+half]) {
       const p = roadPose(road,s,edge);
       positions.push(...(planar ? [p.x,-p.z,0] : [p.x,p.y+lift,p.z]));
-      uvs.push(s/4,edge/4);
+      if(road.worldPaving) uvs.push(p.x/4,-p.z/4);
+      else uvs.push(s/4,edge/4);
     }
     if (i < count) indices.push(i*2,i*2+1,i*2+2,i*2+1,i*2+3,i*2+2);
   }
@@ -54,6 +55,41 @@ function ribbon(parent, road, start, end, width, surface, lateral = 0, lift = 0)
     surface.isMaterial ? surface : material(surface));
   parent.add(mesh);
   return mesh;
+}
+
+function paintLebakApproaches(structure, northLimit, southLimit) {
+  const north=roadById['loop-24'],south=roadById['loop-25'];
+  const before=roadById['loop-23'],after=roadById['loop-2'],link=roadById['lebak-through'];
+  const join=projectOnRoad(link,after.points[0]).s;
+  const linkStart=projectOnRoad(link,south.points.at(-1)).s;
+  const approaches=[
+    [[before,northLimit,before.length],[north,0,north.length-28]],
+    [[south,47,south.length],[link,linkStart,join],[after,0,southLimit]],
+  ];
+  const paint=material(0xe7e2d3);
+  for(const direction of approaches) {
+    let phase=0;
+    for(const [road,start,end] of direction) {
+      const length=end-start;
+      for(let dash=-phase;dash<length;dash+=9) {
+        const from=start+Math.max(0,dash),to=start+Math.min(length,dash+3.6);
+        if(to>from) ribbon(structure,road,from,to,.13,paint,0,.031);
+      }
+      phase=(phase+length)%9;
+      for(const side of [-1,1]) {
+        const edge=s=>side*(roadWidth(road,s)*.5-.25);
+        if(side<0 && (road===north || road===south)) {
+          // A broken line separates the main lanes from the adjoining service lane.
+          const from=road===north?start+20:start;
+          const to=road===south?end-23:end;
+          for(let dash=from;dash+3.6<=to;dash+=9) ribbon(structure,road,dash,dash+3.6,.11,paint,edge,.032);
+          continue;
+        }
+        if(side<0 && road===link) continue;
+        ribbon(structure,road,side<0 && road===after?start+14:start,end,.11,paint,edge,.032);
+      }
+    }
+  }
 }
 
 function sign(scene, text, x, z, width = 13, color = '#203c32', mounted = false) {
@@ -1277,6 +1313,8 @@ export function createScene() {
   const drawGrass=plantVerges(structure,seededRandom(72),wind,grassOnTunnelBank);
   const lampPositions = [];
   const junctionDeck = new T.CircleGeometry(1,32);
+  const northPaintStart=roadById['loop-23'].length-48,southPaintEnd=48;
+  paintLebakApproaches(structure,northPaintStart,southPaintEnd);
   for (const road of network) {
     if (road.closed) {
       ribbon(structure,road,0,road.length,road.width,road.visualRamp?0x555a58:0x626765);
@@ -1303,9 +1341,9 @@ export function createScene() {
     const ruralAvenue=road.id==='loop-24' || road.id==='loop-25';
     const surface = perumnas?perumnasDeck:road.deck==='concrete'?pavement:asphalt;
     if (road.access) {
-      ribbon(structure,road,0,road.length,road.width,pavement,0,-.009);
+      ribbon(structure,road,0,road.length,road.width,surface,0,-.004);
       const end=roadPose(road,road.length);
-      const cap=new T.Mesh(junctionDeck,pavement);
+      const cap=new T.Mesh(junctionDeck,surface);
       cap.rotation.x=-Math.PI/2;
       cap.scale.setScalar(road.width/2);
       cap.position.set(end.x,end.y-.01,end.z);
@@ -1323,7 +1361,7 @@ export function createScene() {
     const boulevard=perumnas?boulevardStations(road):null;
     if (boulevard) {
       const [start,end]=boulevard;
-      if(start>.01) ribbon(structure,road,0,start,road.width,surface);
+      if(start>.01) ribbon(structure,road,0,start,road.width,road.id==='loop-26'?asphalt:surface);
       ribbon(structure,road,start,end,road.width,asphalt);
       ribbon(structure,road,end,road.length,road.width,road.id==='loop-1'?asphalt:surface);
     } else ribbon(structure,road,0,road.length,s=>roadWidth(road,s),surface,0,road.frontage?-.011:0);
@@ -1332,11 +1370,12 @@ export function createScene() {
         ribbon(structure,road,s,s+3.8,.115,0xc4c1b2,0,.025);
       }
     }
-    if (!road.oneWay || road.arterial || ruralAvenue) {
+    if (!road.oneWay || road.arterial) {
       // Build every dash into a single geometry rather than a draw per marking.
       const lines = new T.BufferGeometry(), vertices = [], indices = [];
-      const inset=road.apron || ruralAvenue?17:8;
+      const inset=road.apron?17:8;
       for (let s=inset;s<road.length-inset;s+=10) {
+        if(road.id==='loop-2' && s<southPaintEnd || road.id==='loop-23' && s+3.8>northPaintStart) continue;
         const blend=road.arterial?bdamiLaneBlend(roadPose(road,s).z):0;
         const markings=blend>.53?[-1.73*blend,1.73*blend]:
           road.lanePaint==='arterial'?[-road.width*.24,0,road.width*.24]:[0];
@@ -1354,23 +1393,20 @@ export function createScene() {
       structure.add(new T.Mesh(lines,material(0xd4d0bd)));
     }
     for (const side of [-1,1]) {
-      if (!perumnas && road.length>36 && !road.arterial && !(road.slowLane && side>0)) {
+      if (!perumnas && !ruralAvenue && road.length>36 && !road.arterial && !(road.slowLane && side>0)) {
         const lateral=side*(road.width/2-.22);
-        if(ruralAvenue && side<0) {
-          for(let s=9;s+4<road.length-6;s+=8) ribbon(structure,road,s,s+4,.105,0xd7d2c0,lateral,.027);
-        } else {
-          ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,lateral,.027);
-        }
+        ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,lateral,.027);
       }
       if(road.arterial) {
-        const edge=s=>side*(roadWidth(road,s)/2-.22);
-        let start=6;
-        for(let s=6;s<road.length-6;s+=3){
+        const edge=s=>side*(roadWidth(road,s)/2-.25);
+        let start=road.id==='loop-2'?southPaintEnd:6;
+        const end=road.id==='loop-23'?northPaintStart:road.length-6;
+        for(let s=start;s<end;s+=3){
           if(!atNovotelRoundabout(roadPose(road,s),7)) continue;
           if(s>start+3) ribbon(structure,road,start,s,.105,0xd7d2c0,edge,.027);
           start=s+3;
         }
-        if(road.length-6>start+3) ribbon(structure,road,start,road.length-6,.105,0xd7d2c0,edge,.027);
+        if(end>start+3) ribbon(structure,road,start,end,.105,0xd7d2c0,edge,.031);
       }
       if (road.frontage || road.arterial && (side>0 || road.id==='loop-2' || road.id==='loop-23')) continue;
       if (ruralAvenue) continue;
