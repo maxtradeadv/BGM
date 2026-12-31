@@ -57,6 +57,12 @@ function ribbon(parent, road, start, end, width, surface, lateral = 0, lift = 0)
   return mesh;
 }
 
+function inNovotelMouth(road,s) {
+  if(!road.arterial) return false;
+  const z=roadPose(road,s).z;
+  return z>novotelRoundabout.approachNorth-1 && z<novotelRoundabout.approachSouth+1;
+}
+
 function paintLebakApproaches(structure, northLimit, southLimit) {
   const north=roadById['loop-24'],south=roadById['loop-25'];
   const before=roadById['loop-23'],after=roadById['loop-2'],link=roadById['lebak-through'];
@@ -1380,7 +1386,8 @@ export function createScene() {
       const lines = new T.BufferGeometry(), vertices = [], indices = [];
       const inset=road.apron?17:8;
       for (let s=inset;s<road.length-inset;s+=10) {
-        if(road.id==='loop-2' && s<southPaintEnd || road.id==='loop-23' && s+3.8>northPaintStart) continue;
+        if(road.id==='loop-2' && s<southPaintEnd || road.id==='loop-23' && s+3.8>northPaintStart ||
+          inNovotelMouth(road,s) || inNovotelMouth(road,s+3.8)) continue;
         const blend=road.arterial?bdamiLaneBlend(roadPose(road,s).z):0;
         const markings=blend>.53?[-1.73*blend,1.73*blend]:
           road.lanePaint==='arterial'?[-road.width*.24,0,road.width*.24]:[0];
@@ -1407,7 +1414,7 @@ export function createScene() {
         let start=road.id==='loop-2'?southPaintEnd:6;
         const end=road.id==='loop-23'?northPaintStart:road.length-6;
         for(let s=start;s<end;s+=3){
-          if(!atNovotelRoundabout(roadPose(road,s),7)) continue;
+          if(!inNovotelMouth(road,s)) continue;
           if(s>start+3) ribbon(structure,road,start,s,.105,0xd7d2c0,edge,.027);
           start=s+3;
         }

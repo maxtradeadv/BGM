@@ -3,6 +3,7 @@ import test from 'node:test';
 import { clock,fleet,initialTraffic,point,roadLayout,stepTraffic,trafficBodies,trafficRoutes,upgradeSession } from './mission.js';
 import { bdamiWorks,beforeLebakRealignmentById,beforeNovotelMedianById,beforePerumnasFrontageById,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
 import { vehicleBodies,vehiclesOverlap } from './vehicle-collision.js';
+import { trafficProfile } from './traffic-profile.js';
 
 function run(state,steps,cones=[]) {
   for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
@@ -19,6 +20,60 @@ test('city time changes demand and all registered vehicles remain accounted for'
   assert.ok(state.cars.length>0);
   assert.ok(state.cars.every(car=>car.speed<=13));
   assert.equal(state.id,state.passed+state.cars.length+state.wait.flat().length);
+});
+
+test('Indonesian traffic periods switch exactly at the requested local times',()=>{
+  const expected=[
+    [389,'sepi'],[390,'super padat'],[450,'sepi'],[480,'sedang'],[540,'padat'],[600,'sepi'],
+    [690,'padat'],[750,'sepi'],[900,'sedang'],[930,'sepi'],[960,'super padat'],[1080,'sepi'],
+  ];
+  for(const [minute,period] of expected) assert.equal(trafficProfile(minute).period,period);
+  assert.equal(trafficProfile(1830).period,'super padat');
+  assert.deepEqual([390,540,480,1080].map(minute=>trafficProfile(minute).population),[64,46,30,18]);
+});
+
+test('NPCs pass a parked truck when the adjacent lane is wide enough',()=>{
+  const road=roadById['loop-24'];
+  const parked=vehicleBodies(roadPose(road,69,-road.width*.18),fleet.truck.body);
+  for(const type of ['car','truck','bike']) {
+    const state=initialTraffic();
+    const car=seededCar(type,0,road.id,52);
+    state.cars.push(car);
+    state.id=1;
+    for(let i=0;i<190;i++){
+      stepTraffic(state,.05,[],parked);
+      assert.equal(vehiclesOverlap(trafficBodies(car),parked),false,type);
+    }
+    assert.ok(car.s>85,type);
+  }
+});
+
+test('a motorcycle uses opposite openings in two staggered rows',()=>{
+  const road=roadById['loop-25'],state=initialTraffic();
+  const bike=seededCar('bike',0,road.id,62,5);
+  state.id=1;
+  state.cars.push(bike);
+  const blockers=[[85,-3.5],[85,-1.35],[85,.8],[111,3.5],[111,1.35],[111,-.8]]
+    .flatMap(([s,offset])=>vehicleBodies(roadPose(road,s,offset),fleet.pickup.body));
+  const sides=[];
+  for(let i=0;i<230;i++) {
+    stepTraffic(state,.05,[],blockers);
+    assert.equal(vehiclesOverlap(trafficBodies(bike),blockers),false);
+    if(Math.abs(bike.s-85)<1 || Math.abs(bike.s-111)<1) sides.push({
+      s:bike.s,side:projectOnRoad(road,point(bike)).lateral,
+    });
+  }
+  assert.ok(sides.some(p=>p.s<100 && p.side>1.5));
+  assert.ok(sides.some(p=>p.s>100 && p.side<-1.5));
+  assert.ok(bike.s>128);
+});
+
+test('an unobstructed session clears full laps after the busy morning queue',()=>{
+  const state=initialTraffic(true);
+  for(let i=0;i<4300;i++) stepTraffic(state,.1,[]);
+  assert.ok(state.passed>=3);
+  assert.ok(state.cars.length<=64);
+  assert.ok(state.wait.every(queue=>queue.length<=4));
 });
 
 test('three seeded bridge lanes move independently, including the middle container',()=>{

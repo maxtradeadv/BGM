@@ -190,9 +190,8 @@ function riceBanks(parent,{box,material}) {
 }
 
 function perumnasTurnSign(parent,box) {
-  const road=roadById['loop-24'];
-  const p=roadPose(road,road.length-22,-road.width/2-1.3);
-  const frame=site(parent,{...p,yaw:p.yaw+Math.PI/2});
+  const p=roadPose(perumnasMedian,2.4);
+  const frame=site(parent,{...p,yaw:p.yaw-Math.PI/2});
   box(frame,0x77776c,0,1.27,0,.083,2.54,.083);
   const board=new T.Mesh(new T.PlaneGeometry(.86,.86),new T.MeshStandardMaterial({color:0x26589a,side:T.DoubleSide}));
   board.position.y=2.41;

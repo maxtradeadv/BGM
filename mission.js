@@ -1,7 +1,8 @@
-import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforeNovotelMedianById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeShellExitById, beforeStraightLebakById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforeNovotelMedianById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeRoundedJunctionsById, beforeShellExitById, beforeStraightLebakById, closestLoop, fieldRoute, legacyRoute, nearbyDividerBodies, originalLoopById, previousLoopById, roadById, roadPose, roadWidth, projectOnRoad } from './corridor.js';
 import { containerDimensions, mixVehicleAngle, mixVehiclePose, vehicleBodies, vehicleMotionFraction, vehiclesOverlap } from './vehicle-collision.js';
+import { trafficProfile } from './traffic-profile.js';
 
-export const roadLayout=9;
+export const roadLayout=10;
 export { containerDimensions };
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
@@ -11,14 +12,6 @@ export const mission = {
   title: 'Loop Karawang · 1–26',
   startMinute: 390,
   clockRate: 100,
-  profiles: [
-    { until: 420, rates: [19, 12, 10], bikes: .48 },
-    { until: 480, rates: [32, 17, 24], bikes: .58 },
-    { until: 540, rates: [25, 16, 15], bikes: .50 },
-    { until: 960, rates: [14, 12, 9], bikes: .38 },
-    { until: 1140, rates: [18, 32, 16], bikes: .58 },
-    { until: 1440, rates: [9, 10, 5], bikes: .34 },
-  ],
 };
 
 export const fleet = {
@@ -71,7 +64,8 @@ function laneOffset(road,dir,car) {
 }
 const cruiseSpeed = car=>car.type==='container'?8.2:car.type==='truck'?9:car.type==='bike'?13:11;
 const gap = car=>car.type==='container'?15.2:car.type==='truck'?7:car.type==='bike'?2.4:5.1;
-const vehicleHalfWidth=car=>car.type==='container'?1.28:car.type==='truck'?1.23:car.type==='bike'?.37:1.04;
+const modelOf=car=>trafficModels[car.type]??trafficModels.car;
+const waitingLimit=4;
 
 export function point(car) {
   const hop = trafficRoutes[car.route][car.leg];
@@ -153,51 +147,66 @@ export function clock(state) {
   return (mission.startMinute + Math.floor(state.time * mission.clockRate / 60)) % 1440;
 }
 
-function obstaclesFor(road, barriers) {
-  const obstacles = [];
-  for (const barrier of barriers) {
-    const projection = projectOnRoad(road, barrier);
-    if (projection.distance > road.width/2 || Math.abs((barrier.y ?? projection.y)-projection.y) > 1.3) continue;
-    const heading = roadPose(road,projection.s).yaw;
-    obstacles.push({ s: projection.s, lateral: projection.lateral, yaw: (barrier.yaw ?? heading)-heading });
-  }
-  return obstacles;
+function bodyInterval(body,axis,station,dir,speed=0) {
+  const cos=Math.cos(axis.yaw),sin=Math.sin(axis.yaw);
+  const along=body.cos*cos+body.sin*sin,across=body.sin*cos-body.cos*sin;
+  const depth=Math.abs(along)*body.halfLength+Math.abs(across)*body.halfWidth;
+  const width=Math.abs(across)*body.halfLength+Math.abs(along)*body.halfWidth;
+  const dx=body.x-axis.x,dz=body.z-axis.z;
+  const s=station+(dx*cos+dz*sin)*dir,side=-dx*sin+dz*cos;
+  return {station:s,front:s+depth,rear:s-depth,left:side-width,right:side+width,speed};
 }
 
-function avoidBarrier(car, hop, road, obstacles, nearbyTraffic) {
-  const base = laneOffset(road,hop.dir,car);
-  const halfWidth=vehicleHalfWidth(car);
-  const clearance = halfWidth + barrier.width / 2 + .09;
-  const front=car.type==='container'?4.3:car.type==='truck'?4.1:car.type==='bike'?2:3.05;
-  const rear=car.type==='container'?13.5:front;
-  const forward = Math.max(16,car.speed*2.35);
-  const nearby = [];
-  for (const item of obstacles) {
-    const distance = (hop.dir === 1 ? item.s : road.length-item.s)-car.s;
-    if (distance < -rear || distance > forward) continue;
-    nearby.push({ distance, offset: item.lateral-base, width: clearance+
-      (barrier.length-barrier.width)/2*Math.abs(Math.sin(item.yaw)) });
+function planTrafficLane(car,hop,road,obstacles,model) {
+  const s=car.s,base=laneOffset(road,hop.dir,car),current=base+car.offset;
+  const bike=car.type==='bike';
+  const width=Math.max(model.width,model.mirrors?.width??0)/2+(bike?.08:.10);
+  const bodyWidth=model.width/2+.06;
+  const rear=model.trailer?containerDimensions.hinge+containerDimensions.trailerRear:model.rear;
+  const front=model.front;
+  const look=Math.max(14,car.speed*2.2);
+  const station=hop.dir>0?s:road.length-s;
+  const edge=roadWidth(road,station)/2-width-.12;
+  const min=road.oneWay || hop.dir>0?-edge:width+.08;
+  const max=road.oneWay || hop.dir<0?edge:-width-.08;
+  const clamp=value=>Math.max(min,Math.min(max,value));
+  const overlaps=(block,side)=>side+width>block.left && side-width<block.right;
+  const relevant=obstacles.filter(block=>block.front>s-rear-2 && block.rear<s+front+look);
+  const blocking=relevant.filter(block=>block.front>s-rear+.08 &&
+    (block.speed<cruiseSpeed(car)-1.2 || block.rear<s+front+3));
+  const open=side=>blocking.every(block=>!overlaps(block,side));
+  const baseLane=clamp(base);
+  let lane=clamp(current);
+  if(open(lane) && open(baseLane) && Math.abs(baseLane-lane)>.04 &&
+    relevant.every(block=>block.front<s-rear || block.rear>s+front+7 ||
+      block.right<=Math.min(lane,baseLane)-width || block.left>=Math.max(lane,baseLane)+width)) {
+    lane=baseLane;
+  } else if(!open(lane)) {
+    const choices=[baseLane,min,max,(min+max)/2,-road.width*.22,road.width*.22];
+    for(const block of blocking) choices.push(block.left-width-.09,block.right+width+.09);
+    const changeClear=side=>relevant.every(block=>block.front<=s-rear+.04 || block.rear>=s+front+.5 ||
+      block.right<=Math.min(current,side)-width || block.left>=Math.max(current,side)+width ||
+      overlaps(block,current) && (current-(block.left+block.right)/2)*(side-current)>0);
+    const available=choices.filter(side=>side>=min && side<=max && open(side) && changeClear(side));
+    available.sort((a,b)=>Math.abs(a-current)-Math.abs(b-current));
+    lane=available[0]??lane;
   }
-  const clear = value => nearby.every(item => Math.abs(item.offset-value) >= item.width);
-  const space = value => nearbyTraffic.every(item=>
-    Math.abs(item.lateral-(base+value))>=halfWidth+item.halfWidth+.16);
-  if (clear(0)) return { offset: space(0)?0:car.offset, limit: Infinity };
-  const edge = road.width/2-halfWidth-.055;
-  const mid = halfWidth+.04;
-  const min = (road.oneWay || hop.dir > 0 ? -edge : mid)-base;
-  const max = (road.oneWay || hop.dir < 0 ? edge : -mid)-base;
-  const choices = [car.offset,min,max].filter(value => value >= min && value <= max && clear(value) && space(value));
-  const limit = nearby.reduce((value,item) => item.distance >= -.7 && Math.abs(item.offset-car.offset) < item.width
-    ? Math.min(value,item.distance-front) : value, Infinity);
-  choices.sort((a,b) => Math.abs(a-car.offset)-Math.abs(b-car.offset));
-  return { offset: choices[0] ?? car.offset, limit };
+
+  let target=Infinity;
+  for(const block of relevant) {
+    if(block.front<=s || block.station<=s+.2 || current+bodyWidth<=block.left || current-bodyWidth>=block.right) continue;
+    const free=block.rear-s-front;
+    const standstill=bike?.38:.72;
+    target=Math.min(target,Math.max(0,(free-standstill)*1.35+block.speed*.88));
+  }
+  return {lateral:lane,speed:target,min,max};
 }
 
 function spawn(state,dt) {
-  const profile = mission.profiles.find(({ until }) => clock(state) < until);
+  const profile=trafficProfile(clock(state));
   trafficRoutes.forEach((_, i) => {
-    state.credit[i] += dt*profile.rates[i%3]/60;
-    if (state.credit[i] < 1) return;
+    state.credit[i]=Math.min(1,state.credit[i]+dt*profile.rates[i%3]/60);
+    if(state.credit[i]<1 || state.cars.length>=profile.population || state.wait[i].length>=waitingLimit) return;
     state.credit[i] -= 1;
     const draw = random(state);
     const type=draw<profile.bikes?'bike':draw<profile.bikes+.055?'container':draw<profile.bikes+.20?'truck':'car';
@@ -214,88 +223,113 @@ export function stepTraffic(state, dt, barriers, driverBodies=[]) {
     if (!lanes.has(key)) lanes.set(key,[]);
     return lanes.get(key);
   };
-  const projected = new Map();
   for (const car of state.cars) list(trafficRoutes[car.route][car.leg]).push(car);
   for (const cars of lanes.values()) cars.sort((a,b) => b.s-a.s);
   const world=new Map(state.cars.map(car=>{
     const p=trafficPose(car);
     return [car,{...p,bodies:trafficBodies(car,p)}];
   }));
+  const barrierBodies=barriers.map(item=>vehicleBodies({...item,yaw:item.yaw??0},
+    {front:barrier.length/2,rear:barrier.length/2,width:barrier.width})[0]);
   const completed = new Set();
   for (const car of state.cars.slice().sort((a,b) => b.s-a.s)) {
-    const path = trafficRoutes[car.route];
-    const hop = path[car.leg];
-    const road = roadById[hop.road];
-    const cars = list(hop);
-    const work=workBlend(road,car);
+    const path=trafficRoutes[car.route];
+    const hop=path[car.leg],road=roadById[hop.road],next=path[car.leg+1];
+    const nextRoad=next && roadById[next.road];
+    const cars=list(hop),entering=next?list(next):[];
+    const work=workBlend(road,car),model=modelOf(car);
     const lateral=laneOffset(road,hop.dir,car)+car.offset;
-    const nearbyTraffic=[];
-    let ahead=cars[cars.indexOf(car)-1];
-    if(work>.025) {
-      ahead=null;
-      for(const other of cars) {
-        if(other===car) continue;
-        const side=laneOffset(road,hop.dir,other)+other.offset;
-        const halfWidth=vehicleHalfWidth(other);
-        const distance=other.s-car.s;
-        if(distance>0 && Math.abs(side-lateral)<halfWidth+vehicleHalfWidth(car)+.20 &&
-          (!ahead || other.s<ahead.s)) ahead=other;
-        if(distance>=-gap(other) && distance<=gap(car)) nearbyTraffic.push({lateral:side,halfWidth});
+    const remaining=road.length-car.s;
+    const before=world.get(car),obstacles=[],blockers=[];
+    const node=hop.dir>0?road.to:road.from;
+    const slot=next && workBlend(nextRoad,{...car,s:0})>.72?node+':'+bridgeLane(car):node;
+    const mustYield=Boolean(next && (state.junctions[slot]??0)>state.time);
+    const physicalNearby=body=>Math.abs(body.x-before.pose.x)<34 && Math.abs(body.z-before.pose.z)<34 &&
+      Math.abs(body.y-before.pose.y)<1.5;
+    const addFixedObstacle=body=>{
+      if(!physicalNearby(body)) return;
+      const projection=projectOnRoad(road,body);
+      const station=hop.dir>0?projection.s:road.length-projection.s;
+      obstacles.push(bodyInterval(body,roadPose(road,projection.s),station,hop.dir));
+      blockers.push(body);
+    };
+    for(const body of driverBodies) addFixedObstacle(body);
+    for(const body of barrierBodies) addFixedObstacle(body);
+    blockers.push(...nearbyDividerBodies(before.pose));
+    for(const [other,current] of world) {
+      if(other===car || Math.abs(current.pose.x-before.pose.x)>44 || Math.abs(current.pose.z-before.pose.z)>44 ||
+        Math.abs(current.pose.y-before.pose.y)>2.05) continue;
+      blockers.push(...current.bodies);
+      const otherHop=trafficRoutes[other.route][other.leg];
+      if(otherHop.road===hop.road && otherHop.dir===hop.dir && Math.abs(other.s-car.s)<42) {
+        const axis=roadPose(road,hop.dir>0?other.s:road.length-other.s);
+        for(const body of current.bodies) obstacles.push(bodyInterval(body,axis,other.s,hop.dir,other.speed));
+      } else if(next && otherHop.road===next.road && otherHop.dir===next.dir && remaining+other.s<33) {
+        const axis=roadPose(nextRoad,next.dir>0?other.s:nextRoad.length-other.s);
+        for(const body of current.bodies) obstacles.push(bodyInterval(body,axis,road.length+other.s,next.dir,other.speed));
       }
     }
-    const next = path[car.leg+1];
-    const node = hop.dir > 0 ? road.to : road.from;
-    const incoming=next && workBlend(roadById[next.road],{...car,s:0})>.72;
-    const slot=incoming?node+':'+bridgeLane(car):node;
-    const reserved = (state.junctions[slot] ?? 0) > state.time;
-    const entering=next?list(next):[];
-    const entry=incoming?entering.find(other=>bridgeLane(other)===bridgeLane(car) && other.s<gap(other)+2):entering.at(-1);
-    const mustYield = Boolean(next && (reserved || entry && entry.s < gap(entry)+2));
-    const remaining = road.length-car.s;
-    let limit = ahead ? ahead.s-car.s-Math.max(gap(ahead),gap(car)) : Infinity;
-    if (mustYield) limit = Math.min(limit,remaining);
-    if (!projected.has(road.id)) projected.set(road.id,obstaclesFor(road,barriers));
-    const obstacles = projected.get(road.id);
-    const maneuver = avoidBarrier(car,hop,road,obstacles,nearbyTraffic);
-    const shift = Math.max(-2.45*dt,Math.min(2.45*dt,maneuver.offset-car.offset));
-    limit = Math.min(limit,maneuver.limit);
+
+    const maneuver=planTrafficLane(car,hop,road,obstacles,model);
+    const rate=car.type==='bike'?2.7:car.type==='container'?1.28:1.8;
+    const shift=Math.max(-rate*dt,Math.min(rate*dt,maneuver.lateral-lateral));
     const free=cruiseSpeed(car);
     const max=free+(Math.min(free,4.8+(car.id%4)*.52)-free)*work;
-    const separated = road.merge && obstacles.filter(item =>
-      Math.abs(item.lateral)<1.25 && (hop.dir>0 ? road.length-item.s : item.s)<24).length>=2;
-    const corner=next && remaining<13 ? road.merge ? (separated?8:5.2) : road.bend?7:max : max;
-    const target = Math.min(max,corner,Math.max(0,limit*1.35));
-    const speed=Math.min(target,car.speed+dt*3);
-    const distance=speed*dt;
-    const exits=!mustYield && car.s+distance>=road.length-.08;
-    const steer=Math.atan2(shift/dt,Math.max(3,speed))*hop.dir;
-    const inLane=fraction=>({...car,s:Math.min(car.s+distance*fraction,road.length),offset:car.offset+shift*fraction,
-      steer:(car.steer??0)+(steer-(car.steer??0))*fraction});
-    const candidate=inLane(1);
-    if(exits && next) Object.assign(candidate,{leg:car.leg+1,s:0,offset:0,steer:0});
-    const before=world.get(car),after=trafficPose(candidate);
-    const vehicles=[...driverBodies];
-    for(const [other,current] of world) {
-      if(other!==car && Math.abs(current.pose.x-before.pose.x)<25 && Math.abs(current.pose.z-before.pose.z)<25) {
-        vehicles.push(...current.bodies);
+    const corner=remaining<17 && road.bend?(car.type==='container'?5.5:7):max;
+    const speed=Math.min(max,corner,maneuver.speed,car.speed+dt*3);
+    const evaluate=(shift,steer,velocity=speed)=>{
+      const advance=mustYield?Math.min(velocity*dt,remaining):velocity*dt;
+      const moveAt=fraction=>{
+        const distance=advance*fraction;
+        const crosses=!mustYield && next && distance>=remaining && (distance>0 || velocity>.02);
+        const along=car.s+distance;
+        const move={...car,leg:car.leg+Number(Boolean(crosses)),s:crosses?along-road.length:Math.min(along,road.length)};
+        move.offset=lateral+shift*fraction-laneOffset(crosses?nextRoad:road,crosses?next.dir:hop.dir,move);
+        move.steer=(car.steer??0)+(steer-(car.steer??0))*fraction;
+        return move;
+      };
+      const after=trafficPose(moveAt(1));
+      const fraction=vehicleMotionFraction(before.pose,after.pose,model,blockers,[before.angle,after.angle],
+        t=>t===1?after:trafficPose(moveAt(t)));
+      return {move:moveAt(fraction),fraction,advance,velocity};
+    };
+    const steer=Math.atan2(shift/dt,Math.max(7,speed))*hop.dir;
+    let motion=evaluate(shift,steer);
+    if(motion.fraction<.999 && speed>.02) {
+      // A safe forward path takes priority over an unnecessary merge into occupied space.
+      const straight=evaluate(0,0);
+      if(straight.fraction>motion.fraction) motion=straight;
+      if(motion.fraction<.1) {
+        const preferred=Math.sign(shift)||car.escapeSide||1;
+        for(const direction of [preferred,-preferred]) {
+          const step=direction*rate*dt*.48;
+          if(direction<0 && lateral+step<maneuver.min || direction>0 && lateral+step>maneuver.max) continue;
+          const escape=evaluate(step,0);
+          if(escape.fraction>motion.fraction) motion=escape;
+        }
+        if(motion.fraction<.1) {
+          // Adjacent bodies can touch on a narrowing curve. Open a gap before advancing.
+          for(const direction of [preferred,-preferred]) {
+            const step=direction*rate*dt*.38;
+            if(direction<0 && lateral+step<maneuver.min || direction>0 && lateral+step>maneuver.max) continue;
+            const escape=evaluate(step,0,0);
+            if(escape.fraction<.6) continue;
+            motion=escape;
+            car.escapeSide=direction;
+            break;
+          }
+        }
       }
     }
-    const fraction=vehicleMotionFraction(before.pose,after.pose,trafficModels[car.type]??trafficModels.car,
-      vehicles,[before.angle,after.angle],t=>t===1?after:trafficPose(inLane(t)));
-    car.speed=fraction<1?0:speed;
-    if(!exits || fraction<1) {
-      const move=inLane(fraction);
-      car.s=move.s;
-      car.offset=move.offset;
-      car.steer=move.steer;
-    } else if (next) {
+    const {move,fraction,advance,velocity}=motion;
+    car.speed=fraction<1 || mustYield && advance>=remaining?0:velocity;
+    if(move.leg!==car.leg) {
       cars.splice(cars.indexOf(car),1);
-      car.s = 0;
-      car.leg++;
-      car.offset = car.steer = 0;
-      list(next).push(car);
-      state.junctions[slot] = state.time + .62;
-    } else {
+      entering.push(car);
+      state.junctions[slot]=state.time+.35;
+    }
+    Object.assign(car,{leg:move.leg,s:move.s,offset:move.offset,steer:move.steer});
+    if(!next && car.s>=road.length-.001 && fraction===1) {
       completed.add(car);
       cars.splice(cars.indexOf(car),1);
       world.delete(car);
@@ -308,11 +342,12 @@ export function stepTraffic(state, dt, barriers, driverBodies=[]) {
     state.delay += dt*(1-car.speed/max);
   }
   state.cars = state.cars.filter(car => !completed.has(car));
+  const population=trafficProfile(clock(state)).population;
   state.wait.forEach((waiting,i) => {
     state.delay += waiting.length*dt;
     const lane = list(trafficRoutes[i][0]);
     const last = lane.at(-1);
-    if (waiting.length && (!last || last.s > gap(last)+2)) {
+    if (waiting.length && state.cars.length<population && (!last || last.s > gap(last)+2)) {
       const spawnBodies=trafficBodies(waiting[0]);
       if(vehiclesOverlap(spawnBodies,driverBodies) || [...world.values()].some(p=>vehiclesOverlap(spawnBodies,p.bodies))) return;
       const car = waiting.shift();
@@ -400,14 +435,16 @@ function moveTrafficFromPreviousLayout(state,oldRoads) {
     if(!roadChanged(old,next)) return car;
     return {...car,s:Math.min(next.length,car.s/old.length*next.length),offset:0};
   });
-  return {...state,cars};
+  const wait=state.wait.map(queue=>queue.slice(0,waitingLimit));
+  const cancelled=(state.cancelled??0)+state.wait.reduce((total,queue,index)=>total+queue.length-wait[index].length,0);
+  return {...state,cars,wait,cancelled};
 }
 
 export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
     const layouts={2:previousLoopById,3:beforePerumnasTurnById,4:beforePerumnasFrontageById,
-      5:beforeLebakRealignmentById,6:beforeStraightLebakById,7:beforeNovotelMedianById,8:beforeShellExitById};
+      5:beforeLebakRealignmentById,6:beforeStraightLebakById,7:beforeNovotelMedianById,8:beforeShellExitById,9:beforeRoundedJunctionsById};
     const oldRoads=layouts[saved.roadLayout]??originalLoopById;
     return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
       cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),

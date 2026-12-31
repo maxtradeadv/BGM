@@ -7,13 +7,15 @@ export function buildArterialMedian(group,{box,material,sway}) {
     const positions=[],indices=[];
     function curb(a,b,light) {
       const dx=b.x-a.x,dz=b.z-a.z;
+      if(Math.hypot(dx,dz)<.035) return;
       const block=box(group,light?0xd3d0c0:0x424744,(a.x+b.x)/2,(a.y+b.y)/2+.07,
         (a.z+b.z)/2,Math.hypot(dx,dz)+.018,.15,.13);
       block.rotation.y=-Math.atan2(dz,dx);
     }
     for(const [i,p] of sections.entries()) {
       positions.push(p.west,p.y+.097,p.z,p.east,p.y+.097,p.z);
-      const edge=(section,key)=>({x:section[key]+(key==='west'?.065:-.065),y:section.y,z:section.z});
+      const edge=(section,key)=>({x:section[key]+Math.min(.065,(section.east-section.west)/2)*(key==='west'?1:-1),
+        y:section.y,z:section.z});
       if(i>0) {
         const previous=sections[i-1],v=i*2;
         indices.push(v-2,v,v-1,v-1,v,v+1);

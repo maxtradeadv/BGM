@@ -229,6 +229,10 @@ const smoothstep=(value)=>{
   const t=Math.max(0,Math.min(1,value));
   return t*t*(3-2*t);
 };
+const smootherstep=(value)=>{
+  const t=Math.max(0,Math.min(1,value));
+  return t*t*t*(10+t*(-15+6*t));
+};
 
 export function bdamiLaneBlend(z) {
   const {laneStart,laneEnd,opening,closing}=bdamiWorks;
@@ -415,7 +419,7 @@ const medianNorth=-474,medianSouth=-310;
 const medianPoints=[northAxis(medianNorth),northAxis(medianSouth)];
 export const perumnasMedian={points:medianPoints,length:measure(medianPoints),width:perumnasMedianWidth};
 
-function slowLane(id,main,northbound,northEnd,southEnd,gap=-.22) {
+function slowLane(id,main,northbound,northEnd,southEnd,gap=-.22,rounded=false) {
   const stationAt=z=>{
     for(let i=1;i<main.points.length;i++) {
       const a=main.points[i-1],b=main.points[i];
@@ -425,14 +429,16 @@ function slowLane(id,main,northbound,northEnd,southEnd,gap=-.22) {
   const start=stationAt(northbound?southEnd:northEnd);
   const end=stationAt(northbound?northEnd:southEnd);
   const width=6.4,count=Math.ceil((end-start)/1.8);
-  const mergeLength=gap>0?20:15;
+  const mergeLength=rounded?30:gap>0?20:15;
+  const blend=rounded?smootherstep:smoothstep;
   const points=Array.from({length:count+1},(_,i)=>{
     const s=start+(end-start)*i/count;
     const offset=(main.width+width)/2+gap;
-    const taper=smoothstep((s-start)/mergeLength)*smoothstep((end-s)/mergeLength);
+    const taper=blend((s-start)/mergeLength)*blend((end-s)/mergeLength);
     return roadPose(main,s,-offset*taper);
   });
-  return {id,points,length:measure(points),width,oneWay:true,frontage:true,slowLane:true,deck:'concrete',district:'town'};
+  return {id,points,length:measure(points),width,oneWay:true,frontage:true,slowLane:true,
+    smoothHeading:rounded,deck:'concrete',district:'town'};
 }
 
 const formerRoselaSlow=slowLane('rosela-slow',perumnasOut,true,transitionNorth,-330);
@@ -748,6 +754,29 @@ const shellExit={id:'shell-exit',width:6.4,points:shellExitPoints,length:measure
 roads.push(shellExit);
 drivingRoads.push(shellExit);
 
+export const beforeRoundedJunctionsById=Object.fromEntries(drivingRoads.map(road=>[road.id,{...road}]));
+Object.assign(roselaSlow,slowLane('rosela-slow',perumnasOut,true,-473,-312,1.25,true));
+Object.assign(shellSlow,slowLane('shell-slow',perumnasBack,false,-471,-330,1.25,true));
+Object.assign(northAccess[0],forecourtAccess('shell-access',shellSlow,shellTarget,13,6.7),{smoothHeading:true});
+Object.assign(northAccess[1],forecourtAccess('rosela-access',roselaSlow,hospitalEntrance,11,5.45),{smoothHeading:true});
+const newExitJoin=projectOnRoad(shellSlow,shellExitStart).s+19;
+const newExitEnd=roadPose(shellSlow,newExitJoin,-1.1);
+replaceRoadPoints(shellExit,bezierRoad(shellExitStart,along(shellExitStart,12),along(newExitEnd,-13),newExitEnd,36));
+
+function roundDrivingJoin(before,after,inset,outset) {
+  const s=before.length-inset,a=roadPose(before,s),b=roadPose(after,outset);
+  const curve=bezierRoad(a,along(a,inset*.62),along(b,-Math.max(inset*.36,outset*.62)),b,32);
+  const join=outset>0?16:32;
+  replaceRoadPoints(before,[...before.points.filter(p=>p.s<s),...curve.slice(0,join+1)]);
+  if(outset>0) replaceRoadPoints(after,[...curve.slice(join),...after.points.filter(p=>p.s>outset)]);
+  locations.get(before.to).point=after.points[0];
+}
+
+for(const [index,inset,outset] of [[0,25,0],[6,16,16],[7,23,23],[9,17,17],[11,16,16],
+  [12,15,15],[13,23,21],[14,14,14],[25,8,8]]) {
+  roundDrivingJoin(loopRoads[index],loopRoads[(index+1)%loopRoads.length],inset,outset);
+}
+
 const drivingBounds=drivingRoads.map(road=>({
   road,halfWidth:(road.arterial?road.width+5.4:Math.max(road.width,road.apron??0))/2,
   minX:Math.min(...road.points.map(p=>p.x)),maxX:Math.max(...road.points.map(p=>p.x)),
@@ -785,6 +814,7 @@ function serviceStrip(main,slow,side) {
     return p.x+offset*Math.hypot(1,slope);
   };
   return z=>{
+    if(z<=slowLine[0].z || z>=slowLine.at(-1).z) return null;
     const inside=edgeAt(mainLine,z,side*main.width/2);
     const outside=edgeAt(slowLine,z,-side*slow.width/2);
     if(side*(outside-inside)<.33) return null;
@@ -808,13 +838,34 @@ function dividerRuns(start,end,sectionAt,service=false) {
   return runs;
 }
 
+function roundDividerEnds({sections,service}) {
+  const start=sections[0].z,end=sections.at(-1).z;
+  const extent=Math.min((end-start)*.24,service?1.25:1.55);
+  const samples=new Set(sections.map(p=>p.z));
+  for(let i=1;i<7;i++) {
+    const inset=extent*i/7;
+    samples.add(start+inset);
+    samples.add(end-inset);
+  }
+  const rounded=[...samples].sort((a,b)=>a-b).map(z=>{
+    const segment=Math.max(1,sections.findIndex(p=>p.z>=z));
+    const a=sections[segment-1],b=sections[segment],t=(z-a.z)/(b.z-a.z);
+    const west=a.west+(b.west-a.west)*t,east=a.east+(b.east-a.east)*t;
+    const nose=Math.max(0,1-Math.min(z-start,end-z)/extent);
+    const half=(east-west)/2*Math.sqrt(1-nose*nose);
+    const x=(west+east)/2;
+    return {west:x-half,east:x+half,y:a.y+(b.y-a.y)*t,z};
+  });
+  return {sections:rounded,service};
+}
+
 export const plantedDividers=[
   ...dividerRuns(medianNorth,medianArrival,z=>arterialPlanting(z)[0]),
   ...dividerRuns(novotelRoundabout.approachSouth,arterialRange.end-11,z=>arterialPlanting(z)[0]),
   ...[1,2].flatMap(index=>dividerRuns(frontageStart,frontageEnd,z=>arterialPlanting(z)[index],true)),
   ...dividerRuns(-478,-312,serviceStrip(perumnasOut,roselaSlow,-1),true),
   ...dividerRuns(-478,-330,serviceStrip(perumnasBack,shellSlow,1),true),
-];
+].map(roundDividerEnds);
 
 const middleX=section=>(section.west+section.east)/2;
 const dividerSegments=plantedDividers.flatMap(({sections})=>sections.slice(1).map((b,i)=>{
@@ -826,9 +877,20 @@ const dividerSegments=plantedDividers.flatMap(({sections})=>sections.slice(1).ma
   return {a,b,body};
 }));
 
+const dividerGrid=new Map();
+for(const {body} of dividerSegments) {
+  const key=Math.floor(body.z/16);
+  if(!dividerGrid.has(key)) dividerGrid.set(key,[]);
+  dividerGrid.get(key).push(body);
+}
 export function nearbyDividerBodies(point) {
-  return dividerSegments.filter(({body})=>
-    Math.abs(body.z-point.z)<10 && Math.abs(body.x-point.x)<10).map(({body})=>body);
+  const bodies=[];
+  for(let key=Math.floor((point.z-10)/16);key<=Math.floor((point.z+10)/16);key++) {
+    for(const body of dividerGrid.get(key)??[]) {
+      if(Math.abs(body.z-point.z)<10 && Math.abs(body.x-point.x)<10) bodies.push(body);
+    }
+  }
+  return bodies;
 }
 
 function onPlantedDivider(point) {
@@ -953,8 +1015,10 @@ export function roadWidth(road,station) {
 }
 
 const [surveyBoulevardWest,boulevardEast]=positions([[719,0],[782,0]].map(photoPixel)).map(p=>p.x);
-const boulevardWest=Math.max(surveyBoulevardWest,originalBoulevardStart+.1);
-export const perumnasBoulevard={ west:boulevardWest,east:boulevardEast };
+const formerBoulevardWest=Math.max(surveyBoulevardWest,originalBoulevardStart+.1);
+const junctionFront=positions([photoPixel([705,127])])[0];
+const boulevardWest=formerBoulevardWest+(junctionFront.x-formerBoulevardWest)*.30;
+export const perumnasBoulevard={ west:boulevardWest,east:boulevardEast,landscapeWest:formerBoulevardWest };
 
 function roadAtEast(road,x) {
   const i=road.points.findIndex((p,index)=>index>0 &&
@@ -970,7 +1034,9 @@ export function boulevardSection(x) {
   const edge=(road,p)=>(road.width/2+.21)/Math.abs(Math.cos(p.yaw));
   const parkNorth=north.z+edge(roadById['loop-26'],north);
   const parkSouth=south.z-edge(roadById['loop-1'],south);
-  const taper=Math.min(1,(x-boulevardWest)/4.2,(boulevardEast-x)/5.3);
+  const endDistance=Math.min((x-boulevardWest)/4.2,(boulevardEast-x)/5.3);
+  const t=Math.max(0,Math.min(1,endDistance));
+  const taper=Math.sqrt(t*(2-t));
   const middle=(parkNorth+parkSouth)/2;
   return { x,north:north.z,south:south.z,parkNorth:middle+(parkNorth-middle)*taper,
     parkSouth:middle+(parkSouth-middle)*taper };
@@ -986,10 +1052,10 @@ export function boulevardStations(road) {
   return [boulevardWest,boulevardEast].map(x=>projectOnRoad(road,roadAtEast(road,x)).s).sort((a,b)=>a-b);
 }
 
-const towerSection=boulevardSection(boulevardWest+11);
+const towerSection=boulevardSection(formerBoulevardWest+11);
 export const perumnasTower={x:towerSection.x,y:.16,z:towerSection.parkSouth-2.7,yaw:-1.09};
 
-const lebakJunctionCenter=positions([photoPixel([705,127])])[0];
+const lebakJunctionCenter=junctionFront;
 const lebakPavilion={x:lebakJunctionCenter.x-54,z:lebakJunctionCenter.z+1,yaw:-1.37};
 function lebakGatePoint(along,across) {
   const {x,z,yaw}=lebakPavilion;
@@ -997,12 +1063,27 @@ function lebakGatePoint(along,across) {
 }
 export const perumnasJunction = {
   center:lebakJunctionCenter,
-  outline:[[144,-336],[162,-341],[172.36,-341],[172.36,-303],[143,-309],[136,-313]],
-  crossing:[lebakGatePoint(-18.1,10),lebakGatePoint(-9.15,10),lebakGatePoint(-9.15,26),
-    [124,-314],[146,-326],[156,-324],[156,-311],[135,-307],[120,-303],lebakGatePoint(-18.1,26)],
+  outline:roundedCorners([[144,-336],[162,-341],[172.36,-341],[172.36,-303],[143,-309],[136,-313]],4),
+  crossing:roundedCorners([lebakGatePoint(-18.1,10),lebakGatePoint(-9.15,10),lebakGatePoint(-9.15,26),
+    [124,-314],[146,-326],[156,-324],[156,-311],[135,-307],[120,-303],lebakGatePoint(-18.1,26)],2.6),
   pavilion:lebakPavilion,
   kiosk:{x:lebakJunctionCenter.x+13,z:lebakJunctionCenter.z+35,yaw:-1.13},
 };
+
+function roundedCorners(outline,maxInset) {
+  const count=outline.length;
+  return outline.flatMap(([x,z],i)=>{
+    const toward=([tx,tz])=>{
+      const ratio=Math.min(.25,maxInset/Math.hypot(tx-x,tz-z));
+      return [x+(tx-x)*ratio,z+(tz-z)*ratio];
+    };
+    const [ax,az]=toward(outline[(i+count-1)%count]),[bx,bz]=toward(outline[(i+1)%count]);
+    return Array.from({length:7},(_,j)=>{
+      const t=j/6,u=1-t;
+      return [u*u*ax+2*u*t*x+t*t*bx,u*u*az+2*u*t*z+t*t*bz];
+    });
+  });
+}
 
 export function atPerumnasJunction(point,radius) {
   const {center}=perumnasJunction;
@@ -1031,6 +1112,11 @@ function onPerumnasApron(point, margin) {
 
 export function drivableSurface(point, extra = 0) {
   if(onPlantedDivider(point)) return null;
+  if(point.x>=boulevardWest && point.x<=boulevardEast && point.z>-363 && point.z<-242 &&
+    Math.abs(point.y??0)<1.2) {
+    const {parkNorth,parkSouth}=boulevardSection(point.x);
+    if(point.z>=parkNorth && point.z<=parkSouth) return null;
+  }
   let best = null;
   for(const {road,halfWidth,minX,maxX,minZ,maxZ} of drivingBounds) {
     const pad=halfWidth+extra;

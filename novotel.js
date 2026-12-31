@@ -171,6 +171,16 @@ export function buildNovotelRoundabout(structure, {box,material,asphalt}) {
   frame.position.set(center.x,center.y,center.z);
   structure.add(frame);
   groundRing(frame,islandRadius,radius+5.4,-.025,asphalt);
+  const paint=material(0xd7d2c0);
+  const stripeRadius=radius;
+  for(let i=0;i<30;i++) {
+    const start=i*Math.PI*2/30;
+    const dash=new T.Mesh(new T.RingGeometry(stripeRadius-.065,stripeRadius+.065,10,1,start,3.4/stripeRadius),paint);
+    dash.rotation.x=-Math.PI/2;
+    dash.position.y=.031;
+    frame.add(dash);
+  }
+
   const greens=[0x789448,0x7d924b,0x657b43,0x8a964c,0x687941];
   for(const [i,terrace] of novotelTerraces.entries()){
     const bottom=novotelTerraces[i-1]?.height??0;

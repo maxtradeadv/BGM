@@ -21,3 +21,14 @@ npm run build
 ```
 
 Jam kota juga mengatur cahaya matahari dan lampu jalan. Cerah, mendung, dan hujan mengikuti jadwal acak yang tersimpan bersama sesi. Aspal tetap basah sesaat setelah hujan reda. Layar pembuka menampilkan contoh suasana hujan menjelang malam.
+
+## Profil lalu lintas Indonesia
+
+Pakai jadwal di `traffic-profile.js` kembali untuk simulasi jalan raya. Waktu mengikuti jam lokal Indonesia.
+
+- Super padat pukul 06.30–07.30 dan 16.00–18.00
+- Padat pukul 09.00–10.00 dan 11.30–12.30
+- Sedang pukul 08.00–09.00 dan 15.00–15.30
+- Sepi di luar rentang tersebut
+
+BGM membatasi kendaraan aktif baru sesuai kepadatan, dengan batas masuk 64, 46, 30, dan 18 kendaraan untuk masing-masing tingkat. Kendaraan yang sudah berada di jalan menyelesaikan rutenya saat tingkat kepadatan turun.

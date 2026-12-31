@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { boulevardSection, drivableSurface, perumnasBoulevard, perumnasJunction, perumnasTower } from './corridor.js';
 
-const {west,east}=perumnasBoulevard;
+const {west:medianWest,east,landscapeWest:west}=perumnasBoulevard;
 
 function groundBand(group, sections, limits, y, surface) {
   const positions=[], uv=[], indices=[];
@@ -535,7 +535,7 @@ function buildJunctionScenery(group,box,material,palms,palmDepth,crown,trees,ran
 }
 
 export function buildPerumnasBoulevard(group, trees, {box, material, random, sway, vehicle}) {
-  const sections=Array.from({length:91},(_,i)=>boulevardSection(T.MathUtils.lerp(west,east,i/90)));
+  const sections=Array.from({length:91},(_,i)=>boulevardSection(T.MathUtils.lerp(medianWest,east,i/90)));
   const soil=speckledGround('#74654b',['#81734e','#a09069','#5b6244','#988055'],random);
   const lawn=speckledGround('#728449',['#839757','#607543','#9b9d5c','#b6a576'],random);
   groundBand(group,sections,p=>[p.parkNorth,p.parkSouth],.15,soil);
@@ -544,10 +544,10 @@ export function buildPerumnasBoulevard(group, trees, {box, material, random, swa
 
   const hedgeGeometry=new T.IcosahedronGeometry(1,2);
   const foliage=[material(0x526c39),material(0x657d40),material(0x6a853f),material(0x78904c)];
-  for(let x=west+2;x<east-2;x+=1.34){
+  for(let x=medianWest+.62;x<east-.62;x+=1.34){
     const p=boulevardSection(x), q=boulevardSection(Math.min(east,x+1.37));
     for(const edge of ['parkNorth','parkSouth']){
-      if(Math.abs(p.parkSouth-p.parkNorth)<2.8) continue;
+      if(Math.abs(p.parkSouth-p.parkNorth)<.55) continue;
       const kerb=box(group,Math.round((x-west)/1.34)%7===0?0x91917e:0x787a72,
         (p.x+q.x)/2,.056,(p[edge]+q[edge])/2,Math.hypot(q.x-p.x,q[edge]-p[edge]),.197,.26);
       kerb.rotation.y=-Math.atan2(q[edge]-p[edge],q.x-p.x);
