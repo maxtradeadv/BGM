@@ -85,10 +85,11 @@ function paintLebakApproaches(structure, northLimit, southLimit) {
       for(const side of [-1,1]) {
         const edge=s=>side*(roadWidth(road,s)*.5-.25);
         if(side<0 && (road===north || road===south)) {
-          // Mark the main carriageway outside the junction mouths.
-          const from=road===north?start+20:start;
-          const to=road===south?end-23:end;
-          ribbon(structure,road,from,to,.11,paint,edge,.032);
+          const frontage=roadById[road===north?'rosela-slow':'shell-slow'];
+          const entrance=projectOnRoad(road,frontage.points[0]).s;
+          const exit=projectOnRoad(road,frontage.points.at(-1)).s;
+          const from=Math.max(start,entrance+26),to=Math.min(end,exit-26);
+          if(to>from) ribbon(structure,road,from,to,.11,paint,edge,.032);
           continue;
         }
         if(side<0 && road===link) continue;
@@ -1407,7 +1408,8 @@ export function createScene() {
     for (const side of [-1,1]) {
       if (!perumnas && !ruralAvenue && road.length>36 && !road.arterial && !(road.slowLane && side>0)) {
         const lateral=side*(road.width/2-.22);
-        ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,lateral,.027);
+        const inset=road.apron?30:road.frontage?20:6;
+        if(road.length>inset*2) ribbon(structure,road,inset,road.length-inset,.105,0xd7d2c0,lateral,.027);
       }
       if(road.arterial) {
         const edge=s=>side*(roadWidth(road,s)/2-.25);
@@ -1427,7 +1429,7 @@ export function createScene() {
         const end=road.length-(road.id==='loop-26'?165:road.id==='loop-25'?36:5);
         if (boulevard) {
           const before=Math.min(end,boulevard[0]), after=Math.max(start,boulevard[1]);
-          if (before>start) ribbon(structure,road,start,before,1.3,0x867f71,side*(road.width/2+.64),.095);
+          if (before>start && road.id!=='loop-26') ribbon(structure,road,start,before,1.3,0x867f71,side*(road.width/2+.64),.095);
           if (road.id==='loop-26' && end>after) ribbon(structure,road,after,end,1.3,0x867f71,side*(road.width/2+.64),.095);
         } else if (end>start) ribbon(structure,road,start,end,1.3,0x867f71,side*(road.width/2+.64),.095);
       }
