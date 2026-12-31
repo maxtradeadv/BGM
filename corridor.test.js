@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasNorth, perumnasRoundabout, perumnasTower, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
+import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasMedian, perumnasNorth, perumnasRoundabout, perumnasTower, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
 import { containerDimensions } from './mission.js';
 
 test('the annotated route is a continuous driveable loop including 26 to 1',()=>{
@@ -188,12 +188,29 @@ test('the junction pavement connects both straight approaches without extending 
     for(const z of [center.z-9,center.z,center.z+10]) assert.ok(drivableSurface({x,z}));
   }
   assert.equal(drivableSurface({x:center.x-45,z:center.z}),null);
-  for(const [localX,localZ,width,depth] of [[0,2,43,22],[-13,14,12,2],[-5,15,4,3],[10,15,21,3]]) {
+  for(const [localX,localZ,width,depth] of [[6.8,-.15,20.6,8.85],[-15.95,-1.35,8.5,7.2],
+    [-19,13.7,.72,.86],[-8.1,13.7,.72,.86],[-5,15,4,3],[10,15,21,3]]) {
     const cos=Math.cos(pavilion.yaw),sin=Math.sin(pavilion.yaw);
     const x=pavilion.x+localX*cos-localZ*sin,z=pavilion.z+localX*sin+localZ*cos;
     assert.ok(roadsideFootprintClear({x,z,width,depth,yaw:pavilion.yaw}));
   }
   assert.ok(roadsideFootprintClear({...kiosk,width:9,depth:7}));
+});
+
+test('the opening at Lebak Sari connects the restaurant gate across the road',()=>{
+  const gate=perumnasJunction.pavilion;
+  for(let t=11;t<=27;t+=1.25) {
+    for(const along of [-16,-13.55,-11]) {
+      const x=gate.x+Math.cos(gate.yaw)*along-Math.sin(gate.yaw)*t;
+      const z=gate.z+Math.sin(gate.yaw)*along+Math.cos(gate.yaw)*t;
+      assert.ok(drivableSurface({x,z},-.08));
+    }
+  }
+  for(let x=110;x<=151;x+=2) {
+    assert.ok(drivableSurface({x,z:-307-(x-110)*.26},-.1));
+  }
+  for(let z=arterialRange.start+17;z<perumnasJunction.medianRestart;z+=2) assert.equal(arterialPlanting(z)[0],null);
+  assert.ok(arterialPlanting(perumnasJunction.medianRestart+1)[0]);
 });
 
 test('the Perumnas U-turn is paved throughout and clears the nearby buildings and paddy banks',()=>{
@@ -215,28 +232,33 @@ test('the Perumnas U-turn is paved throughout and clears the nearby buildings an
   assert.ok(panoramaPoints.slice(24).every(mark=>mark.views.every(({camera:{x,z}})=>drivableSurface({x,z}))));
 });
 
-test('each Perumnas carriageway stays separate and has a paved curved entrance to its forecourt',()=>{
+test('Shell and Rosela use paved slow lanes outside a half-meter planted median',()=>{
   const {hospital,station}=perumnasNorth;
   for(const [site,localX,localZ,width,depth] of [[hospital,1.3,-4.1,38.5,13.2],
-    [hospital,-24.5,14.6,3.24,1.16],[station,0,0,32,13.4],[station,2,10.33,26.3,5.95]]) {
+    [hospital,-24.5,13.36,3.24,1.16],[station,0,0,32,13.4],[station,2,10.33,26.3,5.95]]) {
     const cos=Math.cos(site.yaw),sin=Math.sin(site.yaw);
     const x=site.x+localX*cos-localZ*sin,z=site.z+localX*sin+localZ*cos;
     assert.ok(roadsideFootprintClear({x,z,width,depth,yaw:site.yaw}));
   }
   const north=roadById['loop-24'],south=roadById['loop-25'];
-  for(let s=66;s<north.length-28;s+=13){
-    const p=roadPose(north,s);
-    const i=south.points.findIndex((b,i)=>i>0 && south.points[i-1].z<p.z && b.z>=p.z);
-    const a=south.points[i-1],b=south.points[i];
-    const opposite=a.x+(b.x-a.x)*(p.z-a.z)/(b.z-a.z);
-    assert.equal(drivableSurface({x:(p.x+opposite)/2,z:p.z}),null);
+  for(let s=6;s<perumnasMedian.length-6;s+=11){
+    const p=roadPose(perumnasMedian,s);
+    const gap=[north,south].reduce((width,road)=>width+projectOnRoad(road,p).distance-road.width/2,0);
+    assert.ok(Math.abs(gap-.50)<.025);
+    assert.equal(drivableSurface(p,.45),null);
+    for(const [main,slow] of [[north,roadById['rosela-slow']],[south,roadById['shell-slow']]]) {
+      const a=roadPose(main,projectOnRoad(main,p).s);
+      const b=roadPose(slow,projectOnRoad(slow,p).s);
+      for(let t=0;t<=1;t+=.1) assert.ok(drivableSurface({x:a.x+t*(b.x-a.x),z:a.z+t*(b.z-a.z)},-.01));
+    }
   }
-  for(const [access,main] of [['rosela-access',north],['shell-access',south]]){
+  for(const [access,lane] of [['rosela-access','rosela-slow'],['shell-access','shell-slow']]){
     const driveway=roadById[access];
+    const frontage=roadById[lane];
     const start=roadPose(driveway,0),end=roadPose(driveway,driveway.length);
-    assert.ok(projectOnRoad(main,start).distance<main.width/2);
+    assert.ok(projectOnRoad(frontage,start).distance<frontage.width/2);
     assert.equal(drivableSurface(end).road.id,access);
-    assert.ok(Math.cos(start.yaw-end.yaw)<.35);
+    assert.ok(Math.cos(start.yaw-end.yaw)<.9);
     for(let s=0;s<=driveway.length;s+=1.15) for(const offset of [-1.8,0,1.8]) {
       assert.ok(drivableSurface(roadPose(driveway,s,offset),-.1));
     }

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { drivableSurface, perumnasNorth, roadById, roadPose } from './corridor.js';
+import { perumnasMedian, perumnasNorth, roadById, roadPose } from './corridor.js';
 
 function site(parent,{x,z,yaw}) {
   const group=new T.Group();
@@ -234,7 +234,7 @@ function utilityWires(parent,box) {
 export function buildPerumnasNorth(structure,night,deps) {
   riceBanks(structure,deps);
   roselaHospital(structure,deps);
-  plantedDividers(structure,night,deps);
+  plantedMedian(structure,night,deps);
   apartments(structure,deps.box);
   unfinishedApartment(structure,deps.box);
   fuelStation(structure,night,deps);
@@ -294,19 +294,20 @@ function roselaHospital(parent,{box,material,concrete,vehicle,beam,trees}) {
   }
 
   const steel=0x6f7770;
+  const utilitySetback=13.36;
   for(const x of [-25.8,-23.25]) {
-    const pole=box(frame,0xa5a292,x,4.72,14.6,.22,9.44,.24);
+    const pole=box(frame,0xa5a292,x,4.72,utilitySetback,.22,9.44,.24);
     pole.rotation.z=(x<-24?-.04:.03);
-    for(const y of [2.75,5.50,8.25]) box(frame,steel,x,y,14.62,.29,.105,.34);
+    for(const y of [2.75,5.50,8.25]) box(frame,steel,x,y,utilitySetback+.02,.29,.105,.34);
   }
-  box(frame,steel,-24.5,4.92,14.58,3.22,.17,1.13);
-  box(frame,0x8e978d,-24.5,5.51,14.62,1.69,1.07,.89);
-  for(let x=-25.24;x<=-23.7;x+=.13) box(frame,steel,x,5.49,15.10,.046,.86,.13);
-  for(const x of [-24.88,-24.48,-24.09]) box(frame,0x6e6049,x,6.09,14.59,.091,.33,.10);
-  box(frame,0x718c7d,-25.05,1.13,14.3,.89,1.55,.53);
+  box(frame,steel,-24.5,4.92,utilitySetback-.02,3.22,.17,1.13);
+  box(frame,0x8e978d,-24.5,5.51,utilitySetback+.02,1.69,1.07,.89);
+  for(let x=-25.24;x<=-23.7;x+=.13) box(frame,steel,x,5.49,utilitySetback+.50,.046,.86,.13);
+  for(const x of [-24.88,-24.48,-24.09]) box(frame,0x6e6049,x,6.09,utilitySetback-.01,.091,.33,.10);
+  box(frame,0x718c7d,-25.05,1.13,utilitySetback-.3,.89,1.55,.53);
   const cables=[];
   for(const [x,y] of [[-24.5,8.35],[-23.0,8.16],[-21.5,8.04]]) {
-    const a=new T.Vector3(x,y,14.58),b=new T.Vector3(22,y-.51,14.01);
+    const a=new T.Vector3(x,y,utilitySetback-.02),b=new T.Vector3(22,y-.51,14.01);
     const sag=t=>a.clone().lerp(b,t).add(new T.Vector3(0,-.67*Math.sin(Math.PI*t),0));
     for(let i=0;i<15;i++) cables.push(sag(i/15),sag((i+1)/15));
   }
@@ -315,10 +316,10 @@ function roselaHospital(parent,{box,material,concrete,vehicle,beam,trees}) {
   for(const [x,z,h] of [[-25.5,8.4,9.6],[26,4.4,8.2]]) plantSmallTree(frame,{x,y:0,z},h,{beam,trees});
 }
 
-function plantSmallTree(parent,p,height,{beam,trees}) {
+function plantSmallTree(parent,p,height,{beam,trees},trunkWidth=.28) {
   const root=new T.Vector3(p.x,p.y,p.z);
   const fork=root.clone().add(new T.Vector3(.19,height*.67,.26));
-  beam(parent,0x675e46,root,fork,.28);
+  beam(parent,0x675e46,root,fork,trunkWidth);
   for(let i=0;i<7;i++) {
     const crown=new T.Mesh(trees.leaf,trees.foliage);
     crown.position.copy(fork).add(new T.Vector3(Math.sin(i*2.1)*height*.22,(i%3)*height*.12,Math.cos(i*2.1)*height*.23));
@@ -328,41 +329,33 @@ function plantSmallTree(parent,p,height,{beam,trees}) {
   }
 }
 
-function plantedDividers(structure,night,{box,material,beam,glow,lampPositions,trees,random}) {
-  const leaves=new T.IcosahedronGeometry(1,1);
-  const greens=[0x6b843e,0x738842,0x5b793d,0x7b8a4c];
-  for(const [index,strip] of perumnasNorth.dividers.entries()) {
-    const road=roadById[strip.road],edge=road.width/2+.38;
-    for(let s=strip.start;s+1.92<=strip.end;s+=1.92) {
-      const p=roadPose(road,s+.96,edge);
-      if(drivableSurface(p,.17)) continue;
-      box(structure,Math.round(s/1.92)%2?0xd2cebb:0x41463f,p.x,p.y+.062,p.z,1.94,.22,.24).rotation.y=-p.yaw;
-      const inner=roadPose(road,s+.96,edge+1.09);
-      box(structure,0x6c7748,inner.x,inner.y-.065,inner.z,1.94,.21,1.98).rotation.y=-p.yaw;
-      if(random()<.18) continue;
-      const bush=new T.Mesh(leaves,material(greens[Math.floor(random()*greens.length)]));
-      bush.position.set(inner.x,inner.y+.23,inner.z);
-      bush.scale.set(.58+random()*.28,.19+random()*.16,.33+random()*.17);
-      structure.add(bush);
+function plantedMedian(structure,night,{box,ribbon,beam,glow,lampPositions,trees,random}) {
+  const median=perumnasMedian;
+  ribbon(structure,median,0,median.length,median.width,0x6c7748,0,.095);
+  for(let s=0;s<median.length;s+=1.8) {
+    const length=Math.min(1.8,median.length-s);
+    for(const side of [-1,1]) {
+      const p=roadPose(median,s+length/2,side*(median.width/2-.045));
+      const curb=box(structure,Math.round(s/1.8)%2?0xd2cebb:0x41463f,p.x,p.y+.059,p.z,length+.008,.14,.09);
+      curb.rotation.y=-p.yaw;
     }
-    for(let s=strip.start+11;s<strip.end-7;s+=24) {
-      const p=roadPose(road,s,index?edge+1.59:edge+1.28);
-      if(!drivableSurface(p,.38)) plantSmallTree(structure,p,4.6+random()*1.9,{beam,trees});
-    }
-    for(let s=strip.start+23;s<strip.end-3;s+=44) {
-      const p=roadPose(road,s,edge+.49);
-      if(drivableSurface(p,.3)) continue;
-      const top=new T.Vector3(p.x,p.y+6.64,p.z);
-      beam(structure,0x737b79,new T.Vector3(p.x,p.y,p.z),top,.12);
-      for(const side of [-1,1]) {
-        const mid=roadPose(road,s,edge+.49+side*.73);
-        const tip=roadPose(road,s,edge+.49+side*1.75);
-        beam(structure,0x737b79,top,new T.Vector3(mid.x,p.y+7.28,mid.z),.091);
-        beam(structure,0x737b79,new T.Vector3(mid.x,p.y+7.28,mid.z),new T.Vector3(tip.x,p.y+7.49,tip.z),.079);
-        box(structure,0x616a66,tip.x,p.y+7.45,tip.z,.39,.12,.25);
-        glow(night,0xffe2a9,tip.x,p.y+7.39,tip.z,.28,.067,.17);
-        lampPositions.push(new T.Vector3(tip.x,p.y+7.22,tip.z));
-      }
+  }
+  for(let s=10;s<median.length-6;s+=17) {
+    const p=roadPose(median,s);
+    plantSmallTree(structure,{...p,y:p.y+.095},3.7+random()*.72,{beam,trees},.14);
+  }
+  for(let s=21;s<median.length-6;s+=35) {
+    const p=roadPose(median,s);
+    const top=new T.Vector3(p.x,p.y+6.64,p.z);
+    beam(structure,0x737b79,new T.Vector3(p.x,p.y+.095,p.z),top,.12);
+    for(const side of [-1,1]) {
+      const mid=roadPose(median,s,side*.73);
+      const tip=roadPose(median,s,side*1.75);
+      beam(structure,0x737b79,top,new T.Vector3(mid.x,p.y+7.28,mid.z),.091);
+      beam(structure,0x737b79,new T.Vector3(mid.x,p.y+7.28,mid.z),new T.Vector3(tip.x,p.y+7.49,tip.z),.079);
+      box(structure,0x616a66,tip.x,p.y+7.45,tip.z,.39,.12,.25);
+      glow(night,0xffe2a9,tip.x,p.y+7.39,tip.z,.28,.067,.17);
+      lampPositions.push(new T.Vector3(tip.x,p.y+7.22,tip.z));
     }
   }
 }

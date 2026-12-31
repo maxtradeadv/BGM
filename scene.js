@@ -306,8 +306,8 @@ function perumnasApronGeometry() {
   return geometry;
 }
 
-function perumnasJunctionGeometry() {
-  const shape=new T.Shape(perumnasJunction.outline.map(([x,z])=>new T.Vector2(x,-z)));
+function perumnasJunctionGeometry(outline) {
+  const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(x,-z)));
   const geometry=new T.ShapeGeometry(shape);
   const uv=geometry.getAttribute('uv');
   for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/4,uv.getY(i)/4);
@@ -1267,11 +1267,13 @@ export function createScene() {
   apron.rotation.x=-Math.PI/2;
   apron.position.y=-.024;
   structure.add(apron);
-  const junctionGeometry=perumnasJunctionGeometry();
-  const junction=new T.Mesh(junctionGeometry,asphalt);
-  junction.rotation.x=-Math.PI/2;
-  junction.position.y=-.014;
-  structure.add(junction);
+  const junctionSurfaces=[perumnasJunction.outline,perumnasJunction.crossing].map(perumnasJunctionGeometry);
+  for(const [i,geometry] of junctionSurfaces.entries()) {
+    const junction=new T.Mesh(geometry,asphalt);
+    junction.rotation.x=-Math.PI/2;
+    junction.position.y=-.014+i*.005;
+    structure.add(junction);
+  }
   const drawGrass=plantVerges(structure,seededRandom(72),wind,grassOnTunnelBank);
   const lampPositions = [];
   const junctionDeck = new T.CircleGeometry(1,32);
@@ -1352,7 +1354,14 @@ export function createScene() {
       structure.add(new T.Mesh(lines,material(0xd4d0bd)));
     }
     for (const side of [-1,1]) {
-      if (!perumnas && road.length>36 && !road.arterial) ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,side*(road.width/2-.22),.027);
+      if (!perumnas && road.length>36 && !road.arterial && !(road.slowLane && side>0)) {
+        const lateral=side*(road.width/2-.22);
+        if(ruralAvenue && side<0) {
+          for(let s=9;s+4<road.length-6;s+=8) ribbon(structure,road,s,s+4,.105,0xd7d2c0,lateral,.027);
+        } else {
+          ribbon(structure,road,road.apron?30:6,road.length-6,.105,0xd7d2c0,lateral,.027);
+        }
+      }
       if(road.arterial) {
         const edge=s=>side*(roadWidth(road,s)/2-.22);
         let start=6;
@@ -1443,7 +1452,7 @@ export function createScene() {
   const trees=buildTrees(structure,wind,random);
   const frontages=buildPerumnasRoundabout(structure,night,trees,terrain.material,concrete,lampPositions);
   buildPerumnasBoulevard(structure,trees,{box,material,vehicle,random:seededRandom(4320),sway:(m,shape)=>swayMaterial(m,wind,shape)});
-  buildPerumnasNorth(structure,night,{box,material,beam,glow,concrete,trees,vehicle,lampPositions,random:seededRandom(169)});
+  buildPerumnasNorth(structure,night,{box,ribbon,material,beam,glow,concrete,trees,vehicle,lampPositions,random:seededRandom(169)});
   plantRice(structure,seededRandom(247),wind);
   const updatePedestrians=addPerumnasPedestrians(scene,frontages);
   const conifers=buildSanDiegoConifers(structure,wind);
@@ -1473,7 +1482,7 @@ export function createScene() {
   const reflectionRoads=[['loop-1','loop-26'],['loop-8'],['loop-9'],['loop-12'],['loop-14']];
   const reflections=reflectionRoads.map(ids => {
     const road=roadById[ids[0]];
-    const surface=ids.length>1?mergeGeometries([apronGeometry,junctionGeometry,...ids.map(id=>{
+    const surface=ids.length>1?mergeGeometries([apronGeometry,junctionSurfaces[0],...ids.map(id=>{
       const lane=roadById[id];
       return stripGeometry(lane,...boulevardStations(lane),lane.width-.27,0,0,true);
     })]):stripGeometry(road,5,road.length-5,road.width-.35,0,0,true);

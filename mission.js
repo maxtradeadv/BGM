@@ -1,6 +1,6 @@
-import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforePerumnasTurnById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforePerumnasFrontageById, beforePerumnasTurnById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
 
-export const roadLayout=4;
+export const roadLayout=5;
 export const containerDimensions={width:2.49,cabFront:2.65,hinge:1.45,trailerRear:11.25,trailerAxle:9.57};
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
@@ -343,7 +343,7 @@ function moveTrafficFromPreviousLayout(state,oldRoads) {
 export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
-    const layouts={2:previousLoopById,3:beforePerumnasTurnById};
+    const layouts={2:previousLoopById,3:beforePerumnasTurnById,4:beforePerumnasFrontageById};
     const oldRoads=layouts[saved.roadLayout]??originalLoopById;
     return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
       cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),

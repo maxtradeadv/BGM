@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="id">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#161a16"><title>Bantu Gak Macet</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#161a16"><title>Bantu Gak Macet</title></head>
 <body>
 <main id="app">
   <div id="world" aria-label="Simulasi lalu lintas tiga dimensi"></div>
@@ -66,7 +66,16 @@
       </div>
       <div id="map-views" aria-label="Sudut pandang" hidden></div>
     </section>
-    <div class="drive" aria-label="Kontrol kemudi"><button data-key="a">←</button><button data-key="w">↑</button><button data-key="s">↓</button><button data-key="d">→</button></div>
+    <div class="drive" aria-label="Kontrol kendaraan">
+      <div class="drive-group drive-throttle" role="group" aria-label="Maju dan mundur">
+        <button type="button" data-key="w" aria-label="Maju"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+        <button type="button" data-key="s" aria-label="Mundur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+      </div>
+      <div class="drive-group drive-steering" role="group" aria-label="Belok kiri dan kanan">
+        <button type="button" data-key="a" aria-label="Belok kiri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+        <button type="button" data-key="d" aria-label="Belok kanan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      </div>
+    </div>
   </section>
 </main>
 <script type="module" src="/main.js"></script>

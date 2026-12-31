@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clock,initialTraffic,point,roadLayout,stepTraffic,trafficRoutes,upgradeSession } from './mission.js';
-import { bdamiWorks,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
+import { bdamiWorks,beforePerumnasFrontageById,beforePerumnasTurnById,drivableSurface,originalLoopById,previousLoopById,projectOnRoad,roadById,roadPose } from './corridor.js';
 
 function run(state,steps,cones=[]) {
   for (let i=0;i<steps;i++) stepTraffic(state,.05,cones);
@@ -120,6 +120,21 @@ test('a saved driver and traffic can finish the rebuilt Perumnas turn',()=>{
   assert.ok(drivableSurface(point(updated.live.cars[0]),-.15));
   run(updated.live,80);
   assert.equal(trafficRoutes[0][updated.live.cars[0].leg].road,'loop-26');
+});
+
+test('the previous layout restores vehicles onto the narrowed corridor and its revised access roads',()=>{
+  const former=beforePerumnasFrontageById['loop-24'];
+  const driveway=beforePerumnasFrontageById['shell-access'];
+  const live=initialTraffic();
+  live.cars.push(seededCar('car',0,former.id,former.length*.53));
+  const saved={version:3,roadLayout:4,driver:roadPose(driveway,driveway.length-.5),
+    cones:[roadPose(former,former.length*.46,1.15)],live,reference:live};
+  const updated=upgradeSession(saved);
+  assert.equal(updated.roadLayout,roadLayout);
+  assert.equal(drivableSurface(updated.driver).road.id,driveway.id);
+  assert.equal(drivableSurface(updated.cones[0]).road.id,former.id);
+  assert.equal(drivableSurface(point(updated.live.cars[0])).road.id,former.id);
+  assert.ok(Math.abs(updated.live.cars[0].s/roadById[former.id].length-.53)<.001);
 });
 
 test('serialized traffic keeps its current routes, arrival schedule and junction state', () => {

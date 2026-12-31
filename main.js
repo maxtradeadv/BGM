@@ -80,6 +80,7 @@ const cars = new Map();
 const coneLayer = new T.Group();
 scene.add(coneLayer);
 const keys = new Set();
+const touchDrive = new Map();
 const movingCone = barrierMesh();
 const guideMarker = new T.Mesh(new T.RingGeometry(.32, .43, 24),
   new T.MeshBasicMaterial({ color: 0xf0c76a, side: T.DoubleSide, depthWrite: false }));
@@ -152,7 +153,7 @@ function start(saved) {
   session = saved;
   running = true;
   job = null;
-  keys.clear();
+  clearDriveInput();
   get('menu').hidden = true;
   get('hud').hidden = false;
   buildPlayer();
@@ -284,14 +285,35 @@ addEventListener('keydown', event => {
   }
 });
 addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
-addEventListener('blur', () => { keys.clear(); clearLookDrag(); });
-document.querySelectorAll('[data-key]').forEach(button => {
-  button.onpointerdown = event => {
-    button.setPointerCapture(event.pointerId);
-    keys.add(button.dataset.key);
-  };
-  button.onlostpointercapture = () => keys.delete(button.dataset.key);
+function releaseDrivePointer(id) {
+  const button=touchDrive.get(id);
+  if(!button) return;
+  touchDrive.delete(id);
+  if(![...touchDrive.values()].includes(button)) button.classList.remove('is-held');
+  if(button.hasPointerCapture(id)) button.releasePointerCapture(id);
+}
+
+function clearDriveInput() {
+  keys.clear();
+  for(const id of touchDrive.keys()) releaseDrivePointer(id);
+}
+
+addEventListener('blur',()=>{clearDriveInput();clearLookDrag();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) {clearDriveInput();clearLookDrag();}
 });
+for(const button of document.querySelectorAll('.drive [data-key]')) {
+  button.addEventListener('pointerdown',event=>{
+    if(!running || selectedPanorama || event.button!==0) return;
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    touchDrive.set(event.pointerId,button);
+    button.classList.add('is-held');
+  });
+  for(const type of ['pointerup','pointercancel','lostpointercapture']) {
+    button.addEventListener(type,event=>releaseDrivePointer(event.pointerId));
+  }
+}
 
 function beginJob(action, start, end, duration, cone = null) {
   job = { action, start, end, duration, remaining: duration, cone };
@@ -328,7 +350,8 @@ function finishJob() {
   renderCones();
 }
 
-const pressed = (...list) => list.some(key => keys.has(key));
+const pressed = (...list) => list.some(key=>keys.has(key)) ||
+  [...touchDrive.values()].some(button=>list.includes(button.dataset.key));
 function drive(dt) {
   const p = session.driver;
   const spec = fleet[session.model];
@@ -509,7 +532,7 @@ function selectPanorama(mark) {
     clearLookDrag();
     snapCamera=true;
   }
-  keys.clear();
+  clearDriveInput();
   for(const button of get('map-stops').children) {
     button.setAttribute('aria-pressed',Number(button.dataset.panorama)===mark?.no);
   }

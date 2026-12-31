@@ -22,12 +22,14 @@ export function createMinimap(canvas) {
   const y=p=>baseY(p)*zoom+panY;
   const toll = new Path2D(), route = new Path2D();
   const junction = new Path2D();
-  for (const [i,[east,south]] of perumnasJunction.outline.entries()) {
-    const p={x:east,z:south};
-    if(i===0) junction.moveTo(baseX(p),baseY(p));
-    else junction.lineTo(baseX(p),baseY(p));
+  for(const outline of [perumnasJunction.outline,perumnasJunction.crossing]) {
+    for (const [i,[east,south]] of outline.entries()) {
+      const p={x:east,z:south};
+      if(i===0) junction.moveTo(baseX(p),baseY(p));
+      else junction.lineTo(baseX(p),baseY(p));
+    }
+    junction.closePath();
   }
-  junction.closePath();
   const roundabout=new Path2D();
   roundabout.arc(baseX(novotelRoundabout.center),baseY(novotelRoundabout.center),novotelRoundabout.radius*scale,0,Math.PI*2);
   const fields=new Path2D();
