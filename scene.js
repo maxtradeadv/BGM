@@ -2,7 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barrier } from './mission.js';
-import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, bdamiLaneBlend, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, inBdamiWorks, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, projectOnRoad, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
+import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, bdamiLaneBlend, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, inBdamiWorks, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, perumnasTurnMarking, perumnasTurnPaving, projectOnRoad, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
 import { addAtmosphere, wetReflection } from './atmosphere.js';
 import { buildArterialMedian, buildSundaneseGate } from './arterial.js';
 import { buildBdamiBridge } from './bdami.js';
@@ -29,7 +29,7 @@ function box(parent, color, x, y, z, w, h, d) {
 
 function stripGeometry(road, start, end, width, lateral = 0, lift = 0, planar = false) {
   const positions = [], indices = [], uvs = [];
-  const count = Math.max(1, Math.ceil((end-start)/2));
+  const count = Math.max(1, Math.ceil((end-start)/(road.smoothHeading?.5:2)));
   for (let i=0; i<=count; i++) {
     const s = T.MathUtils.lerp(start,end,i/count);
     const half=(typeof width==='function'?width(s):width)/2;
@@ -63,8 +63,8 @@ function paintLebakApproaches(structure, northLimit, southLimit) {
   const join=projectOnRoad(link,after.points[0]).s;
   const linkStart=projectOnRoad(link,south.points.at(-1)).s;
   const approaches=[
-    [[before,northLimit,before.length],[north,0,north.length-28]],
-    [[south,47,south.length],[link,linkStart,join],[after,0,southLimit]],
+    [[before,northLimit,before.length],[north,0,north.length-36]],
+    [[south,36,south.length],[link,linkStart,join],[after,0,southLimit]],
   ];
   const paint=material(0xe7e2d3);
   for(const direction of approaches) {
@@ -90,6 +90,7 @@ function paintLebakApproaches(structure, northLimit, southLimit) {
       }
     }
   }
+  ribbon(structure,perumnasTurnMarking,0,perumnasTurnMarking.length,.16,paint,0,.031);
 }
 
 function sign(scene, text, x, z, width = 13, color = '#203c32', mounted = false) {
@@ -1303,6 +1304,10 @@ export function createScene() {
   apron.rotation.x=-Math.PI/2;
   apron.position.y=-.024;
   structure.add(apron);
+  const turn=new T.Mesh(perumnasJunctionGeometry(perumnasTurnPaving),asphalt);
+  turn.rotation.x=-Math.PI/2;
+  turn.position.y=-.021;
+  structure.add(turn);
   const junctionSurfaces=[perumnasJunction.outline,perumnasJunction.crossing].map(perumnasJunctionGeometry);
   for(const [i,geometry] of junctionSurfaces.entries()) {
     const junction=new T.Mesh(geometry,asphalt);

@@ -56,6 +56,23 @@ function fuelStation(structure,night,{box,concrete,glow}) {
   asphalt.color.set(0xa69b86);
   const yard=site(structure,forecourt);
   box(yard,asphalt,0,-.083,0,forecourt.width,.154,forecourt.depth);
+  const exitSign=document.createElement('canvas');
+  exitSign.width=256;
+  exitSign.height=86;
+  const text=exitSign.getContext('2d');
+  text.fillStyle='#fff4dd';
+  text.fillRect(0,0,256,86);
+  text.fillStyle='#b72224';
+  text.fillRect(0,0,256,9);
+  text.font='bold 46px sans-serif';
+  text.textAlign='center';
+  text.textBaseline='middle';
+  text.fillText('KELUAR',128,48);
+  const exitMap=new T.CanvasTexture(exitSign);
+  exitMap.colorSpace=T.SRGBColorSpace;
+  box(yard,0x8d8d81,-16.8,.85,13.8,.12,1.7,.12);
+  const exitPanel=panel(yard,new T.MeshStandardMaterial({map:exitMap}),-16.8,1.74,13.71,1.65,.55);
+  exitPanel.rotation.y=Math.PI;
   const frame=site(structure,station);
   const lit=site(night,station);
   const brand=shellEmblem();
@@ -103,9 +120,9 @@ function fuelStation(structure,night,{box,concrete,glow}) {
   panel(frame,brand,-13.2,5.54,-8.56,1.33,1.21);
   box(frame,0xddd6c2,-13.2,4.73,-8.56,1.25,.24,.075);
 
-  box(frame,0xa3a39b,-17.55,2.73,7.5,.077,5.46,.077);
-  box(frame,0xbe3030,-17.04,5.03,7.5,.98,.27,.035);
-  box(frame,0xf1ede1,-17.04,4.76,7.5,.98,.27,.035);
+  box(frame,0xa3a39b,-14.15,2.73,7.5,.077,5.46,.077);
+  box(frame,0xbe3030,-13.64,5.03,7.5,.98,.27,.035);
+  box(frame,0xf1ede1,-13.64,4.76,7.5,.98,.27,.035);
 }
 
 function apartments(parent,box) {
@@ -199,7 +216,7 @@ function perumnasTurnSign(parent,box) {
 }
 
 function stationTrees(group,{box,trees,beam}) {
-  for(const [x,z,h] of [[220,-434,6.4],[218,-416,7.7],[236,-413,8.9],[250,-420,7.2],[259,-425,7.9]]) {
+  for(const [x,z,h] of [[222,-425,6.4],[218,-416,7.7],[236,-413,8.9],[250,-420,7.2],[259,-425,7.9]]) {
     const base=new T.Vector3(x,0,z);
     box(group,0x777642,x,.07,z,3.5,.21,1.65);
     beam(group,0x685a3d,base,new T.Vector3(x+.24,h*.78,z+.51),h*.046);

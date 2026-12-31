@@ -672,6 +672,81 @@ Object.assign(roselaSlow,slowLane('rosela-slow',perumnasOut,true,-483,-312,1.25)
 Object.assign(shellSlow,slowLane('shell-slow',perumnasBack,false,-483,-330,1.25));
 Object.assign(northAccess[0],forecourtAccess('shell-access',shellSlow,shellTarget,10,6.7));
 Object.assign(northAccess[1],forecourtAccess('rosela-access',roselaSlow,hospitalEntrance,8,5.45));
+export const beforeShellExitById=Object.fromEntries(drivingRoads.map(road=>[road.id,{...road}]));
+
+function replaceRoadPoints(road,points) {
+  road.points=points.map(p=>({...p}));
+  road.length=measure(road.points);
+  road.smoothHeading=true;
+}
+
+const axisYaw=Math.atan2(1,medianSlope);
+const westSide=-(perumnasOut.width+perumnasMedianWidth)/2;
+const eastSide=(perumnasBack.width+perumnasMedianWidth)/2;
+const turnPoint=(across,south)=>({
+  x:medianOrigin.x+across/medianScale+south*Math.cos(axisYaw),
+  z:medianOrigin.z-medianSlope*across/medianScale+south*Math.sin(axisYaw),y:0,
+});
+const turnRun=16;
+const turnRadius=10.7;
+const turnMiddle=(westSide+eastSide)/2;
+const flare=(side,edge)=>Array.from({length:25},(_,i)=>{
+  const t=i/24,ease=t**3*(10+t*(-15+6*t));
+  return turnPoint(side+(edge-side)*ease,-turnRun*t);
+});
+const westFlare=flare(westSide,turnMiddle-turnRadius);
+const eastFlare=flare(eastSide,turnMiddle+turnRadius);
+const turnSemicircle=(radius,run)=>Array.from({length:49},(_,i)=>{
+  const angle=Math.PI*(1-i/48);
+  return turnPoint(turnMiddle+radius*Math.cos(angle),-run-radius*Math.sin(angle));
+});
+const turnArc=turnSemicircle(turnRadius,turnRun);
+const markingRadius=8.3;
+const markingPoints=[
+  turnPoint(turnMiddle-markingRadius,-4.5),
+  ...turnSemicircle(markingRadius,turnRun+turnRadius-markingRadius),
+  turnPoint(turnMiddle+markingRadius,-4.5),
+];
+export const perumnasTurnMarking={points:markingPoints,length:measure(markingPoints),smoothHeading:true};
+replaceRoadPoints(perumnasOut,[...perumnasOut.points.filter(p=>p.z>-470),
+  ...westFlare,...turnArc.slice(1,25)]);
+replaceRoadPoints(perumnasBack,[...turnArc.slice(24),...eastFlare.slice().reverse().slice(1),
+  ...perumnasBack.points.filter(p=>p.z>-469)]);
+locations.get(perumnasBack.from).point=perumnasBack.points[0];
+
+const turnApproaches=[
+  [perumnasOut,projectOnRoad(perumnasOut,westFlare[0]).s,perumnasOut.length],
+  [perumnasBack,0,projectOnRoad(perumnasBack,eastFlare[0]).s],
+];
+export const perumnasTurnPaving=turnApproaches.flatMap(([road,start,end])=>{
+  const count=Math.ceil((end-start)/1.3);
+  return Array.from({length:count+1},(_,i)=>{
+    const p=roadPose(road,start+(end-start)*i/count,-road.width/2-.12);
+    return [p.x,p.z];
+  });
+});
+
+Object.assign(roselaSlow,slowLane('rosela-slow',perumnasOut,true,-473,-312,1.25));
+Object.assign(shellSlow,slowLane('shell-slow',perumnasBack,false,-471,-330,1.25));
+Object.assign(northAccess[0],forecourtAccess('shell-access',shellSlow,shellTarget,10,6.7));
+Object.assign(northAccess[1],forecourtAccess('rosela-access',roselaSlow,hospitalEntrance,8,5.45));
+
+function shellYardPoint(x,z,yaw=0) {
+  const yard=perumnasNorth.forecourt;
+  return {x:yard.x+x*Math.cos(yard.yaw)-z*Math.sin(yard.yaw),
+    z:yard.z+x*Math.sin(yard.yaw)+z*Math.cos(yard.yaw),y:0,yaw:yard.yaw+yaw};
+}
+
+const shellApron=[[-23,-15.5],[-10.2,-15.5],[-13.7,-9.5],[-14.55,-7],[-14.55,13.6],[-23,13.6]]
+  .map(([x,z])=>{const p=shellYardPoint(x,z);return [p.x,p.z];});
+const shellExitStart=shellYardPoint(-20,10,Math.PI);
+const shellExitJoin=projectOnRoad(shellSlow,shellExitStart).s+19;
+const shellExitEnd=roadPose(shellSlow,shellExitJoin,-1.1);
+const shellExitPoints=bezierRoad(shellExitStart,along(shellExitStart,12),along(shellExitEnd,-13),shellExitEnd,36);
+const shellExit={id:'shell-exit',width:6.4,points:shellExitPoints,length:measure(shellExitPoints),
+  oneWay:true,access:true,smoothHeading:true,deck:'concrete',district:'town'};
+roads.push(shellExit);
+drivingRoads.push(shellExit);
 
 const drivingBounds=drivingRoads.map(road=>({
   road,halfWidth:(road.arterial?road.width+5.4:Math.max(road.width,road.apron??0))/2,
@@ -826,10 +901,14 @@ function interval(points, s) {
 
 export function roadPose(road, s, lateral = 0) {
   const station = Math.max(0, Math.min(road.length, s));
-  const [a,b] = interval(road.points, station);
-  const p = mix(a,b,(station-a.s)/(b.s-a.s));
-  const [prev] = interval(road.points, Math.max(0, station-2));
-  const [,next] = interval(road.points, Math.min(road.length, station+2));
+  const pointAt=distance=>{
+    const [a,b]=interval(road.points,distance);
+    return mix(a,b,(distance-a.s)/(b.s-a.s));
+  };
+  const p=pointAt(station);
+  const back=Math.max(0,station-2),ahead=Math.min(road.length,station+2);
+  const prev=road.smoothHeading?pointAt(back):interval(road.points,back)[0];
+  const next=road.smoothHeading?pointAt(ahead):interval(road.points,ahead)[1];
   const yaw = Math.atan2(next.z-prev.z,next.x-prev.x);
   const extension = s - station;
   return { x: p.x - Math.sin(yaw)*lateral + Math.cos(yaw)*extension,
@@ -971,7 +1050,10 @@ export function drivableSurface(point, extra = 0) {
   const {center,islandRadius}=novotelRoundabout;
   const ring=atNovotelRoundabout(point,extra) &&
     Math.hypot(point.x-center.x,point.z-center.z)>=islandRadius+Math.max(0,-extra);
-  if (!junction && !ring && !onPerumnasApron(point,extra)) return null;
+  const nearShell=point.z>-511 && point.z<-422 && point.x>157 && point.x<245;
+  const forecourt=nearShell && (inPaving(point.x,point.z,perumnasTurnPaving,extra) ||
+    inPaving(point.x,point.z,shellApron,extra));
+  if (!junction && !ring && !forecourt && !onPerumnasApron(point,extra)) return null;
   const nearest=closestLoop(point);
   return {...nearest,y:ring?center.y:0,score:nearest.distance};
 }
@@ -1054,6 +1136,8 @@ function wrapAngle(yaw) {
 
 const shellApproach=roadPose(shellSlow,projectOnRoad(shellSlow,roadPose(southSurvey,42)).s,-.6);
 const shellCamera={...shellApproach,y:shellApproach.y+2.08,yaw:1.05,lift:.92};
+const shellExitView=roadPose(shellExit,4);
+const shellExitCamera={...shellExitView,y:shellExitView.y+2.1,lift:.2};
 const lebakSariCamera={x:lebakJunctionCenter.x-12,z:lebakJunctionCenter.z+20,y:1.72,yaw:-2.68,lift:2.45};
 const roselaApproach=roadPose(perumnasOut,26,-.62);
 const roselaCamera={...roselaApproach,y:roselaApproach.y+1.78,yaw:-1.61,lift:1.45};
@@ -1113,7 +1197,7 @@ export const panoramaPoints=annotatedLoop.map((mark,index)=>{
   if (mark.no===25) {
     const entry=roadPose(before,before.length-37,-1.4);
     result.views=[{name:'Putar balik',camera:{...entry,y:entry.y+3.65,yaw:entry.yaw-.21,lift:-2.7}},
-      {name:'SPBU Shell',camera:shellCamera}];
+      {name:'SPBU Shell',camera:shellCamera},{name:'Keluar Shell',camera:shellExitCamera}];
   }
   if (mark.no===26) {
     const exit=roadPose(road,12,1.9);

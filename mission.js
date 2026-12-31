@@ -1,7 +1,7 @@
-import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforeNovotelMedianById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeStraightLebakById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
+import { bdamiApproach, bdamiLaneBlend, bdamiWorks, beforeLebakRealignmentById, beforeNovotelMedianById, beforePerumnasFrontageById, beforePerumnasTurnById, beforeShellExitById, beforeStraightLebakById, closestLoop, fieldRoute, legacyRoute, originalLoopById, previousLoopById, roadById, roadPose, projectOnRoad } from './corridor.js';
 import { containerDimensions, mixVehicleAngle, mixVehiclePose, vehicleBodies, vehicleMotionFraction, vehiclesOverlap } from './vehicle-collision.js';
 
-export const roadLayout=8;
+export const roadLayout=9;
 export { containerDimensions };
 
 export const barrier = { length: 1.42, width: .49, spacing: 1.49, laneShift: 3.25 };
@@ -407,7 +407,7 @@ export function upgradeSession(saved) {
   if (saved.version===3) {
     if(saved.roadLayout===roadLayout) return saved;
     const layouts={2:previousLoopById,3:beforePerumnasTurnById,4:beforePerumnasFrontageById,
-      5:beforeLebakRealignmentById,6:beforeStraightLebakById,7:beforeNovotelMedianById};
+      5:beforeLebakRealignmentById,6:beforeStraightLebakById,7:beforeNovotelMedianById,8:beforeShellExitById};
     const oldRoads=layouts[saved.roadLayout]??originalLoopById;
     return {...saved,roadLayout,driver:moveFromPreviousLayout(saved.driver,oldRoads),
       cones:saved.cones.map(cone=>moveFromPreviousLayout(cone,oldRoads)),

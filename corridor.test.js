@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, nearbyDividerBodies, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasMedian, perumnasNorth, perumnasRoundabout, perumnasTower, plantedDividers, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
+import { arterialMedianWidth, arterialPlanting, arterialRange, arterialSection, arterialSpacing, arterialWidth, bdamiApproach, bdamiLaneBlend, bdamiWorks, boulevardSection, boulevardStations, drivableSurface, fieldRoute, inArterialReserve, inBdamiWorks, nearbyDividerBodies, network, novotelRoundabout, panoramaPoints, perumnasBoulevard, perumnasJunction, perumnasMedian, perumnasNorth, perumnasRoundabout, perumnasTower, perumnasTurnMarking, plantedDividers, previousLoopById, projectOnRoad, roadById, roadPose, roadWidth, roadsideFootprintClear, sundaneseGate } from './corridor.js';
 import { containerDimensions, fleet } from './mission.js';
-import { vehicleMotionFraction } from './vehicle-collision.js';
+import { vehicleBodies, vehicleMotionFraction, vehiclesOverlap } from './vehicle-collision.js';
 
 test('the annotated route is a continuous driveable loop including 26 to 1',()=>{
   assert.equal(fieldRoute.length,26);
@@ -231,7 +231,47 @@ test('the Perumnas U-turn is paved throughout and clears the nearby buildings an
       }
     }
   }
+  for(let s=-22;s<=-4;s++) {
+    for(const offset of [-2.5,0,2.5]) assert.ok(drivableSurface(roadPose(perumnasMedian,s,offset),-.4));
+  }
+  for(const [road,start,end] of [[roads[0],roads[0].length-38,roads[0].length],[roads[1],0,38]]) {
+    for(let s=start;s<end-.5;s+=.5) {
+      const a=roadPose(road,s),b=roadPose(road,s+.5);
+      const delta=b.yaw-a.yaw;
+      assert.ok(Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))<.065);
+      assert.equal(vehiclesOverlap(vehicleBodies(a,fleet.truck.body),nearbyDividerBodies(a)),false);
+    }
+  }
   assert.ok(panoramaPoints.slice(24).every(mark=>mark.views.every(({camera:{x,z}})=>drivableSurface({x,z}))));
+});
+
+test('the U-turn guide has straight parallel ends and a constant-radius bend on the pavement',()=>{
+  const guide=perumnasTurnMarking;
+  const entry=roadPose(guide,0),exit=roadPose(guide,guide.length);
+  assert.ok(Math.cos(entry.yaw-exit.yaw)<-.999);
+  const a=guide.points[1],b=guide.points.at(-2);
+  const x=(a.x+b.x)/2,z=(a.z+b.z)/2,radius=Math.hypot(a.x-x,a.z-z);
+  for(const point of guide.points.slice(1,-1)) {
+    assert.ok(Math.abs(Math.hypot(point.x-x,point.z-z)-radius)<.001);
+  }
+  for(let s=0;s<=guide.length;s+=.4) {
+    for(const edge of [-.08,.08]) assert.ok(drivableSurface(roadPose(guide,s,edge),-.15));
+  }
+});
+
+test('the Shell exit connects the forecourt to the slow lane with a rounded downstream merge',()=>{
+  const entry=roadById['shell-access'],exit=roadById['shell-exit'],slow=roadById['shell-slow'];
+  const forecourt=roadPose(entry,entry.length),start=roadPose(exit,0);
+  for(let i=0;i<=20;i++) {
+    const t=i/20,x=forecourt.x+(start.x-forecourt.x)*t,z=forecourt.z+(start.z-forecourt.z)*t;
+    assert.ok(drivableSurface({x,z},-.3),`forecourt at ${x}, ${z}`);
+  }
+  for(let s=0;s<=exit.length;s+=.8) for(const offset of [-2.4,0,2.4]) {
+    assert.ok(drivableSurface(roadPose(exit,s,offset),-.15));
+  }
+  const merge=roadPose(exit,exit.length),match=projectOnRoad(slow,merge);
+  assert.ok(match.distance<slow.width/2-1);
+  assert.ok(Math.cos(merge.yaw-roadPose(slow,match.s).yaw)>.99);
 });
 
 test('Shell and Rosela use paved slow lanes outside a half-meter planted median',()=>{
