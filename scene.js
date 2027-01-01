@@ -1,5 +1,4 @@
 import * as T from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { barrier } from './mission.js';
 import { arterialFrontageClearance, arterialSpacing, atNovotelRoundabout, atPerumnasBoulevard, atPerumnasJunction, atPerumnasRoundabout, bdamiLaneBlend, boulevardStations, closestLoop, directionPose, drivableSurface, inArterialReserve, inBdamiWorks, junctionById, network, novotelRoundabout, outsideArterial, perumnasJunction, perumnasRoundabout, perumnasTurnMarking, perumnasTurnPaving, projectOnRoad, roadById, roadPose, roadWidth, roadsideDirections, rollingFootways } from './corridor.js';
@@ -9,7 +8,7 @@ import { buildBdamiBridge } from './bdami.js';
 import { buildPerumnasBoulevard } from './boulevard.js';
 import { buildNovotelRoundabout } from './novotel.js';
 import { buildPerumnasNorth } from './perumnas-north.js';
-import { buildTrafficVehicle } from './road-vehicles.js';
+import { buildRoadVehicle } from './road-vehicles.js';
 import { addPerumnasPedestrians } from './pedestrians.js';
 import { plantRice, plantVerges } from './vegetation.js';
 
@@ -1579,121 +1578,8 @@ export function createScene() {
   }};
 }
 
-const shell = new RoundedBoxGeometry(1, 1, 1, 2, .10);
-const tireGeometry = new T.CylinderGeometry(1, 1, 1, 16);
-const glass = new T.MeshStandardMaterial({ color: 0x263f4e, roughness: .22, metalness: .38 });
-const bodyPaint = new Map();
-function sculpt(parent, surface, x, y, z, length, height, width) {
-  const mesh = new T.Mesh(shell, surface);
-  mesh.position.set(x, y, z);
-  mesh.scale.set(length, height, width);
-  parent.add(mesh);
-  return mesh;
-}
-
-export function vehicle(type, color, work = false, variant=0) {
-  const group = new T.Group();
-  const truck = type === 'truck';
-  const length = truck ? 6.2 : 4.2;
-  const width = truck ? 2.36 : 1.82;
-  const deck = truck ? 1.0 : .61;
-  if (!bodyPaint.has(color)) bodyPaint.set(color, new T.MeshStandardMaterial({
-    color, roughness: .33, metalness: .28,
-  }));
-  const paint = bodyPaint.get(color);
-  const lights = new T.Group();
-  group.userData.lights = lights;
-  group.add(lights);
-  if(!work) {
-    buildTrafficVehicle(group,lights,type,paint,{box,glow,sculpt,material,beam},variant);
-    return group;
-  }
-  const shadow = new T.Mesh(new T.CircleGeometry(1, 16),
-    new T.MeshBasicMaterial({ color: 0x16211a, transparent: true, opacity: .24, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = .035;
-  shadow.scale.set(length * .63, width * .69, 1);
-  group.add(shadow);
-  const tires = [-length * .32, length * .32];
-  for (const x of tires) {
-    for (const z of [-width * .47, width * .47]) {
-      const radius = truck?.51:.41;
-      const wheel = new T.Mesh(tireGeometry, material(0x1a1e20));
-      wheel.scale.set(radius, .31, radius);
-      wheel.rotation.x = Math.PI / 2;
-      wheel.position.set(x, radius, z);
-      group.add(wheel);
-      {
-        const hub = new T.Mesh(tireGeometry, material(0x889398));
-        hub.scale.set(.19, .034, .19);
-        hub.rotation.x = Math.PI / 2;
-        hub.position.set(x, radius, z + Math.sign(z) * .158);
-        group.add(hub);
-      }
-    }
-  }
-
-  sculpt(group, paint, 0, deck, 0, length, .49, width);
-  const cabX = length * .25;
-  const cabLength = length * .40;
-  const cabY = deck + (truck ? .72 : .43);
-  sculpt(group, glass, cabX, cabY, 0, cabLength, truck ? .93 : .67, width * .91);
-  sculpt(group, paint, cabX - .04, cabY + (truck ? .48 : .35), 0, cabLength * .94, .16, width * .94);
-  for (const z of [-width * .50, width * .50]) {
-    box(group, 0x202a2d, cabX + cabLength * .29, cabY, z, .18, .16, .12);
-    box(group, 0xa4a8a4, cabX - cabLength * .17, deck + .13, z, .17, .035, .025);
-  }
-  sculpt(group, material(0x333d42), length * .49, deck - .12, 0, .18, .18, width * .95);
-  sculpt(group, material(0x30383d), -length * .49, deck - .11, 0, .16, .18, width * .97);
-  box(group, 0xaeb9b6, length * .508, deck + .046, 0, .055, .12, width * .40);
-  box(group, 0xe3ddcc, -length * .508, deck + .011, 0, .055, .13, width * .31);
-  for (const z of [-width * .35, width * .35]) {
-    box(group, 0xf6ead9, length * .50, deck + .09, z, .07, .12, width * .19);
-    box(group, 0xa32d28, -length * .50, deck + .09, z, .07, .16, width * .14);
-    glow(lights, 0xffe9b9, length * .514, deck + .10, z, .047, .095, width * .17);
-    glow(lights, 0xf03c30, -length * .514, deck + .11, z, .047, .12, width * .12);
-  }
-  {
-    const driverSide = -width * .465;
-    box(group, 0x1e3437, cabX + .12, cabY, driverSide, cabLength * .76, .39, .035);
-    box(group, 0xdad1ab, cabX + .16, cabY - .09, driverSide - .019, .24, .19, .027);
-    box(group, 0xcd9b75, cabX + .2, cabY + .072, driverSide - .019, .135, .14, .027);
-    box(group, 0xd7a22a, cabX, cabY + (truck ? .62 : .47), 0, .28, .16, width * .74);
-    glow(lights, 0xffa830, cabX, cabY + (truck ? .63 : .48), 0, .24, .065, width * .71);
-    box(group, 0x292e2d, -length * .26, deck + .35, 0, length * .4, .38, width * .93);
-    for (const z of [-width * .43, width * .43]) {
-      box(group, 0xd4d1ba, -length * .23, deck + .84, z, length * .43, .08, .08);
-    }
-    const operatorX = -length * .37;
-    sculpt(group, material(0xdca52a), operatorX, deck + .65, 0, .32, .49, .39);
-    sculpt(group, material(0xe4b28d), operatorX + .04, deck + .99, 0, .22, .23, .21);
-    const helmet = new T.Mesh(new T.SphereGeometry(.14, 12, 8, 0, Math.PI * 2, 0, Math.PI * .53), material(0xf1c652));
-    helmet.position.set(operatorX + .04, deck + 1.06, 0);
-    group.add(helmet);
-    for (const side of [-1, 1]) {
-      const arm = sculpt(group, material(0x414d4c), operatorX + .13, deck + .69, side * .24, .33, .14, .15);
-      arm.rotation.z = -.35;
-      box(group, 0xdaccab, operatorX - .02, deck + .64, side * .17, .07, .31, .055);
-    }
-    const ramp = new T.Group();
-    ramp.position.set(-length * .46, deck + .18, 0);
-    group.add(ramp);
-    box(ramp, 0xacb3a6, 0, 0, 0, .78, .07, width * 1.32);
-    for (const x of [-.35, .35]) box(ramp, 0xe2b44c, x, .09, 0, .075, .16, width * 1.32);
-    group.userData.guide = ramp;
-    group.userData.front = box(group, 0xe1ac36, length / 2 + .28, .24, 0, .86, .13, .15);
-    const hook = new T.Group();
-    hook.position.set(-length / 2 - .24, .2, 0);
-    group.add(hook);
-    for (const z of [-.23, .23]) box(hook, 0x383f37, 0, 0, z, .66, .15, .10);
-    group.userData.hook = hook;
-    for (const z of [-width * .508, width * .508]) {
-      const label = sign(group, 'BIkin Gak Macet', 0, z, length * .67, '#343b2e', true);
-      label.position.y = deck + .12;
-      label.rotation.y = z < 0 ? Math.PI : 0;
-    }
-  }
-  return group;
+export function vehicle(type,color,work=false,variant=0) {
+  return buildRoadVehicle(type,color,work,variant,{box,glow,material,beam});
 }
 
 const concreteSection = new T.Shape();

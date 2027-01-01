@@ -1,3 +1,4 @@
+import { animateVehicle, disposeVehicle } from './road-vehicles.js';
 import * as T from 'three';
 import { clock, fleet, initialTraffic, mission, nearbyTrafficBodies, point, roadLayout, stepTraffic, trailerAngle, upgradeSession } from './mission.js';
 import { barrierMesh, createScene, vehicle } from './scene.js';
@@ -93,8 +94,11 @@ scene.add(movingCone, guideMarker);
 let messageUntil = 0;
 
 function buildPlayer() {
-  if (player) scene.remove(player);
-  player = vehicle(session.model === 'truck' ? 'truck' : 'car', 0xbdaa4e, true);
+  if(player) {
+    scene.remove(player);
+    disposeVehicle(player);
+  }
+  player = vehicle(session.model === 'truck' ? 'truck' : 'car', 0xd9ac39, true);
   setVehicleShadows(player);
   scene.add(player);
 }
@@ -390,7 +394,7 @@ function drive(dt) {
   if(!surface || fraction<1) p.speed=0;
 }
 
-const palette = [0xf0eee2, 0x829d98, 0xa24f40, 0xe2af47, 0x647982, 0x4d5554];
+const palette = [0xe3e0d6,0x264a78,0x9a4940,0x333840,0x868f93,0x4b6966,0xcd9a42,0x76615e];
 function setVehicleShadows(model) {
   model.traverse(object => {
     if (!object.isMesh || !object.material.isMeshStandardMaterial) return;
@@ -399,7 +403,10 @@ function setVehicleShadows(model) {
   });
 }
 function clearTraffic() {
-  for (const mesh of cars.values()) scene.remove(mesh);
+  for(const mesh of cars.values()) {
+    scene.remove(mesh);
+    disposeVehicle(mesh);
+  }
   cars.clear();
   previousTraffic.clear();
 }
@@ -407,10 +414,10 @@ function snapshotTraffic(traffic) {
   previousTraffic.clear();
   for(const car of traffic.cars) {
     const pose=point(car);
-    previousTraffic.set(car.id,{pose,angle:car.type==='container'?trailerAngle(car,pose):0});
+    previousTraffic.set(car.id,{pose,speed:car.speed,angle:car.type==='container'?trailerAngle(car,pose):0});
   }
 }
-function drawTraffic(traffic, lamp, alpha) {
+function drawTraffic(traffic,lamp,alpha,dt) {
   const active = new Set();
   for (const car of traffic.cars) {
     const pose = point(car);
@@ -427,16 +434,17 @@ function drawTraffic(traffic, lamp, alpha) {
     const display=previous?mixVehiclePose(previous.pose,pose,alpha):pose;
     worldPosition(mesh.position,display,.025);
     mesh.rotation.set(0,-display.yaw,0);
-    mesh.userData.lights.visible = lamp > .15;
+    const braking=car.speed<.65 || car.speed<(previous?.speed??car.speed)-.5;
+    animateVehicle(mesh,car.speed*dt,-(car.steer??0),lamp>.15,braking);
     if(mesh.userData.trailer){
       const angle=trailerAngle(car,pose);
       mesh.userData.trailer.rotation.y=previous?mixVehicleAngle(previous.angle,angle,alpha):angle;
-      mesh.userData.trailerLights.visible=mesh.userData.lights.visible;
     }
   }
   for (const [id, mesh] of cars) {
     if (!active.has(id)) {
       scene.remove(mesh);
+      disposeVehicle(mesh);
       cars.delete(id);
     }
   }
@@ -710,8 +718,11 @@ renderer.setAnimationLoop(now => {
   const focus=panoramaCamera?localPoint({...panoramaCamera,yaw:panoramaCamera.yaw+panoramaYaw},19,0):localPoint(display,8,0);
   worldPosition(sunFocus,focus);
   const lamp = corridor.update(dt, camera, weather, sunFocus);
-  player.userData.lights.visible = lamp > .15;
-  drawTraffic(running ? session.live : previewTraffic, lamp, trafficAlpha);
+  const braking=running && (keys.has(' ') || blockedDirection!==0 || Math.abs(p.speed)<Math.abs(previousDriver.speed)-.25);
+  const steering=running && !selectedPanorama && Math.abs(p.speed)>.08?
+    .34*(Number(pressed('a','arrowleft'))-Number(pressed('d','arrowright'))):0;
+  animateVehicle(player,running && !selectedPanorama?p.speed*dt:0,steering,lamp>.15,braking);
+  drawTraffic(running?session.live:previewTraffic,lamp,trafficAlpha,dt);
   if (running && now - hudTime > 160) {
     updateHud();
     get('weather').textContent = weather.label;
