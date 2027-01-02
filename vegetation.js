@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { atPerumnasBoulevard, atPerumnasRoundabout, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasNorth, perumnasRoundabout, plantedDividers, roadPose, roadWidth, rollingFootways } from './corridor.js';
+import { arterialSection, atPerumnasBoulevard, atPerumnasRoundabout, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasNorth, perumnasRoundabout, plantedDividers, roadPose, roadWidth, rollingFootways } from './corridor.js';
 
 const colors = [0x567636, 0x628841, 0x738e40, 0x829d4b, 0x93a656, 0xa4aa59]
   .map(color=>new T.Color(color));
@@ -180,7 +180,7 @@ function dividerSeeds(random) {
 
 function novotelSeeds(random) {
   const seeds=[];
-  const {center,islandRadius}=novotelRoundabout;
+  const {center,islandRadius,outerRadius,approachNorth,approachSouth}=novotelRoundabout;
   for(let x=-islandRadius;x<islandRadius;x+=.66) for(let z=-islandRadius;z<islandRadius;z+=.66){
     const r=Math.hypot(x,z);
     if(r>islandRadius-.57 || r<7.3 || random()<.15) continue;
@@ -189,6 +189,15 @@ function novotelSeeds(random) {
     seeds.push({x:center.x+x+random()*.35,z:center.z+z+random()*.35,y:center.y+tier.height,
       height:.38+random()*.52,spread:.69+random()*.26,tint:Math.floor(random()*colors.length),
       yaw:random()*Math.PI*2});
+  }
+  for(let z=approachNorth+.45;z<approachSouth;z+=.65){
+    const {west,east}=arterialSection(z);
+    for(let x=west.x+.5;x<east.x-.5;x+=.65){
+      const p={x:x+random()*.29,z:z+random()*.30,y:-.155};
+      if(Math.hypot(p.x-center.x,p.z-center.z)<outerRadius+.55 || drivableSurface(p,.65)) continue;
+      seeds.push({...p,height:.30+random()*.42,spread:.62+random()*.23,
+        tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
+    }
   }
   return seeds;
 }
