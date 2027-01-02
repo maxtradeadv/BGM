@@ -13,8 +13,8 @@
     <div id="garage" hidden>
       <h2>Pilih kendaraan</h2>
       <div class="fleet">
-        <button data-vehicle="pickup"><strong>Pickup Kun</strong><small>16 kun · Lincah</small></button>
-        <button data-vehicle="truck"><strong>Truk Kun</strong><small>36 kun · Papan luncur lebih lebar</small></button>
+        <button data-vehicle="pickup"><strong>Pickup Kun</strong><small>Lincah</small></button>
+        <button data-vehicle="truck"><strong>Truk Kun</strong><small>Papan luncur lebih lebar</small></button>
       </div>
     </div>
     <p class="note">Rute Karawang · Volume kendaraan simulasi</p>
@@ -52,7 +52,7 @@
           <button class="icon" id="camera" aria-label="V · Ganti kamera" title="V · Ganti kamera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3"/></svg></button>
           <button class="icon" id="save" aria-label="Simpan dan keluar" title="Simpan dan keluar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-6h8v6"/></svg></button>
         </div>
-        <div class="readout"><span id="vehicleName"></span><span id="stock"></span><span id="speed"></span></div>
+        <div class="readout"><span id="vehicleName"></span><span id="stock">Kun tanpa batas</span><span id="speed"></span></div>
         <p id="status" role="status"></p>
         <small>WASD / panah · Spasi rem · Klik jalan untuk mouse-look</small>
       </div>
@@ -67,14 +67,14 @@
       <div id="map-views" aria-label="Sudut pandang" hidden></div>
     </section>
     <div class="drive" aria-label="Kontrol kendaraan">
-      <div class="drive-group drive-throttle" role="group" aria-label="Maju dan mundur">
-        <button type="button" data-key="w" aria-label="Maju"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
-        <button type="button" data-key="s" aria-label="Mundur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></button>
+      <div id="drive-stick" class="drive-stick" role="group" aria-label="Joystick maju, mundur, dan belok">
+        <i class="stick-mark stick-mark-up" aria-hidden="true"></i>
+        <i class="stick-mark stick-mark-right" aria-hidden="true"></i>
+        <i class="stick-mark stick-mark-down" aria-hidden="true"></i>
+        <i class="stick-mark stick-mark-left" aria-hidden="true"></i>
+        <span class="stick-knob" aria-hidden="true"></span>
       </div>
-      <div class="drive-group drive-steering" role="group" aria-label="Belok kiri dan kanan">
-        <button type="button" data-key="a" aria-label="Belok kiri"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
-        <button type="button" data-key="d" aria-label="Belok kanan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
-      </div>
+      <button type="button" id="drive-brake" aria-label="Rem">Rem</button>
     </div>
   </section>
 </main>

@@ -1,7 +1,7 @@
 import { animateVehicle, disposeVehicle } from './road-vehicles.js';
 import * as T from 'three';
 import { clock, fleet, initialTraffic, mission, nearbyTrafficBodies, point, roadLayout, stepTraffic, trailerAngle, upgradeSession } from './mission.js';
-import { barrierMesh, createScene, vehicle } from './scene.js';
+import { barrierMesh, createBarrierLayer, createScene, vehicle } from './scene.js';
 import { freeRoad, guideContact, localPoint, dropPath, pushTarget } from './cone-operations.js';
 import { drivableSurface, nearbyDividerBodies, panoramaPoints, roadById, roadPose } from './corridor.js';
 import { createMinimap } from './minimap.js';
@@ -82,10 +82,10 @@ const cars = new Map();
 const previousTraffic = new Map();
 let previousDriver = previewPose;
 let blockedDirection = 0;
-const coneLayer = new T.Group();
-scene.add(coneLayer);
+const coneLayer = createBarrierLayer(scene);
 const keys = new Set();
-const touchDrive = new Map();
+const touchAxes = { accelerator: 0, steering: 0 };
+let touchBrake = false;
 const movingCone = barrierMesh();
 const guideMarker = new T.Mesh(new T.RingGeometry(.32, .43, 24),
   new T.MeshBasicMaterial({ color: 0xf0c76a, side: T.DoubleSide, depthWrite: false }));
@@ -103,14 +103,7 @@ function buildPlayer() {
   scene.add(player);
 }
 function renderCones() {
-  coneLayer.clear();
-  for (const cone of session.cones) {
-    const marker = barrierMesh();
-    worldPosition(marker.position, cone, .025);
-    marker.rotation.y = -(cone.yaw ?? 0);
-    if (cone === job?.cone) marker.visible = false;
-    coneLayer.add(marker);
-  }
+  coneLayer.update(session.cones, job?.cone);
 }
 
 function status(text) {
@@ -198,7 +191,7 @@ document.querySelectorAll('[data-mode]').forEach(button => {
 get('camera').onclick = setCamera;
 get('tools').onclick = () => openTools(get('toolbox').hidden);
 renderer.domElement.addEventListener('pointerdown', event => {
-  if (!running || !event.isPrimary || event.button!==0) return;
+  if (!running || dragPosition || event.button!==0) return;
   if (selectedPanorama) {
     renderer.domElement.setPointerCapture(event.pointerId);
     dragPosition = {id:event.pointerId,x:event.clientX,y:event.clientY};
@@ -297,48 +290,82 @@ addEventListener('keyup',event=>{
   keys.delete(event.key.toLowerCase());
   releaseImpactBrake();
 });
-function releaseDrivePointer(id) {
-  const button=touchDrive.get(id);
-  if(!button) return;
-  touchDrive.delete(id);
-  releaseImpactBrake();
-  if(![...touchDrive.values()].includes(button)) button.classList.remove('is-held');
-  if(button.hasPointerCapture(id)) button.releasePointerCapture(id);
+function captureControl(control, change) {
+  let pointer = null;
+  function release() {
+    if (pointer === null) return;
+    const id = pointer;
+    pointer = null;
+    control.classList.remove('is-held');
+    if (control.hasPointerCapture(id)) control.releasePointerCapture(id);
+    change(null);
+  }
+  control.addEventListener('pointerdown', event => {
+    if (!running || selectedPanorama || pointer !== null || event.button !== 0) return;
+    event.preventDefault();
+    pointer = event.pointerId;
+    control.setPointerCapture(pointer);
+    control.classList.add('is-held');
+    change(event);
+  });
+  control.addEventListener('pointermove', event => {
+    if (event.pointerId === pointer) change(event);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    control.addEventListener(type, event => {
+      if (event.pointerId === pointer) release();
+    });
+  }
+  return release;
 }
+
+const stick = get('drive-stick');
+const stickKnob = stick.querySelector('.stick-knob');
+function stickAxis(value) {
+  const deadZone = .12;
+  const travel = Math.max(0, (Math.abs(value) - deadZone) / (1 - deadZone));
+  return Math.sign(value) * travel * (.72 + .28 * travel);
+}
+const resetStick = captureControl(stick, event => {
+  let x = 0, y = 0, radius = 0;
+  if (event) {
+    const bounds = stick.getBoundingClientRect();
+    radius = (bounds.width - stickKnob.offsetWidth) / 2 - 3;
+    const dx = event.clientX - bounds.left - bounds.width / 2;
+    const dy = event.clientY - bounds.top - bounds.height / 2;
+    const range = Math.max(radius, Math.hypot(dx, dy));
+    x = dx / range;
+    y = dy / range;
+  }
+  stick.style.setProperty('--stick-x', `${x * radius}px`);
+  stick.style.setProperty('--stick-y', `${y * radius}px`);
+  touchAxes.steering = stickAxis(x);
+  touchAxes.accelerator = stickAxis(-y);
+  releaseImpactBrake();
+});
+const resetTouchBrake = captureControl(get('drive-brake'), event => { touchBrake = Boolean(event); });
 
 function clearDriveInput() {
   blockedDirection = 0;
   keys.clear();
-  for(const id of touchDrive.keys()) releaseDrivePointer(id);
+  resetStick();
+  resetTouchBrake();
 }
 
 addEventListener('blur',()=>{clearDriveInput();clearLookDrag();});
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) {clearDriveInput();clearLookDrag();}
 });
-for(const button of document.querySelectorAll('.drive [data-key]')) {
-  button.addEventListener('pointerdown',event=>{
-    if(!running || selectedPanorama || event.button!==0) return;
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    touchDrive.set(event.pointerId,button);
-    button.classList.add('is-held');
-  });
-  for(const type of ['pointerup','pointercancel','lostpointercapture']) {
-    button.addEventListener(type,event=>releaseDrivePointer(event.pointerId));
-  }
-}
 
 function beginJob(action, start, end, duration, cone = null) {
   job = { action, start, end, duration, remaining: duration, cone };
-  renderCones();
+  if (cone) renderCones();
 }
 
 function operateGuide(before, distance, spec) {
   if (job || mode === 'drive') return;
   if (mode === 'place') {
     if (distance <= 0) return;
-    if (session.cones.length >= spec.capacity) return status('Rak kosong.');
     const { start, end } = dropPath(session.driver, spec);
     const target = freeRoad(end,session.cones);
     if (target) beginJob('place',{ ...start,lift:.75 },target,.18);
@@ -364,23 +391,29 @@ function finishJob() {
   renderCones();
 }
 
-const pressed = (...list) => list.some(key=>keys.has(key)) ||
-  [...touchDrive.values()].some(button=>list.includes(button.dataset.key));
+const pressed = (...list) => list.some(key => keys.has(key));
+const throttleInput = () => Number(pressed('w','arrowup')) - Number(pressed('s','arrowdown')) || touchAxes.accelerator;
+const steeringInput = () => Number(pressed('d','arrowright')) - Number(pressed('a','arrowleft')) || touchAxes.steering;
+const brakeInput = () => keys.has(' ') || touchBrake;
+
 function releaseImpactBrake() {
-  if(blockedDirection===0) return;
-  const held=blockedDirection>0?pressed('w','arrowup'):pressed('s','arrowdown');
-  if(!held) blockedDirection=0;
+  if (blockedDirection && Math.sign(throttleInput()) !== blockedDirection) blockedDirection = 0;
 }
 
 function drive(dt) {
   const p = session.driver;
   const before = { ...p };
   const spec = fleet[session.model];
-  const accelerator = Number(pressed('w', 'arrowup')) - Number(pressed('s', 'arrowdown'));
-  const steering = Number(pressed('d', 'arrowright')) - Number(pressed('a', 'arrowleft'));
+  const accelerator = throttleInput();
+  const direction = Math.sign(accelerator);
+  const steering = steeringInput();
+  const braking = brakeInput();
+  releaseImpactBrake();
   const workSpeed = mode === 'drive' ? (accelerator < 0 ? 5 : spec.speed) : 2.65;
-  const desired = keys.has(' ') || accelerator===blockedDirection ? 0 : accelerator * workSpeed;
-  p.speed += T.MathUtils.clamp(desired - p.speed, -dt * (keys.has(' ') ? 14 : 7), dt * 6);
+  const desired = braking || direction===blockedDirection ? 0 : accelerator * workSpeed;
+  const deceleration = braking ? 14 : 7;
+  p.speed += T.MathUtils.clamp(desired - p.speed, -dt * (p.speed >= 0 ? deceleration : 6),
+    dt * (p.speed < 0 ? deceleration : 6));
   const yaw=p.yaw+steering*dt*(session.model==='truck'?.99:1.28)*T.MathUtils.clamp(p.speed/3,-1,1);
   const next=localPoint({...p,yaw},p.speed*dt,0);
   const surface=drivableSurface(next,.45);
@@ -390,7 +423,7 @@ function drive(dt) {
   Object.assign(p,mixVehiclePose(before,proposed,fraction));
   const advance=Math.hypot(p.x-before.x,p.z-before.z);
   if(advance>0) operateGuide(before,advance*Math.sign(p.speed),spec);
-  if(fraction<1 && accelerator*p.speed>0) blockedDirection=accelerator;
+  if(fraction<1 && direction*p.speed>0) blockedDirection=direction;
   if(!surface || fraction<1) p.speed=0;
 }
 
@@ -600,11 +633,10 @@ for (const mark of panoramaPoints) {
 }
 
 function updateHud() {
-  const { driver, model, live, reference, cones } = session;
+  const { driver, model, live, reference } = session;
   const minute = clock(live);
   get('clock').textContent = [Math.floor(minute / 60), minute % 60].map(v => String(v).padStart(2, '0')).join(':');
   get('vehicleName').textContent = fleet[model].name;
-  get('stock').textContent = `${fleet[model].capacity - cones.length} kun`;
   get('speed').textContent = `${Math.round(Math.abs(driver.speed) * 3.6)} km/j`;
   get('passed').textContent = live.passed;
   get('queue').textContent = live.cars.filter(car => car.speed < 2).length +
@@ -718,9 +750,9 @@ renderer.setAnimationLoop(now => {
   const focus=panoramaCamera?localPoint({...panoramaCamera,yaw:panoramaCamera.yaw+panoramaYaw},19,0):localPoint(display,8,0);
   worldPosition(sunFocus,focus);
   const lamp = corridor.update(dt, camera, weather, sunFocus);
-  const braking=running && (keys.has(' ') || blockedDirection!==0 || Math.abs(p.speed)<Math.abs(previousDriver.speed)-.25);
+  const braking=running && (brakeInput() || blockedDirection!==0 || Math.abs(p.speed)<Math.abs(previousDriver.speed)-.25);
   const steering=running && !selectedPanorama && Math.abs(p.speed)>.08?
-    .34*(Number(pressed('a','arrowleft'))-Number(pressed('d','arrowright'))):0;
+    -.34*steeringInput():0;
   animateVehicle(player,running && !selectedPanorama?p.speed*dt:0,steering,lamp>.15,braking);
   drawTraffic(running?session.live:previewTraffic,lamp,trafficAlpha,dt);
   if (running && now - hudTime > 160) {

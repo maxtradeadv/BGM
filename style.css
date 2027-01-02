@@ -68,20 +68,36 @@ button.primary{display:flex;justify-content:space-between;min-width:144px}
 #status{margin:5px 0;font-size:11px;color:#e2e4d0}
 #toolbox small{display:block;font-size:9px;color:#cad1c2}
 .drive{display:none;pointer-events:none}
-.drive-group{
-  position:absolute;bottom:calc(15px + env(safe-area-inset-bottom));z-index:1;display:flex;gap:9px;
-  align-items:center;touch-action:none;user-select:none;-webkit-touch-callout:none;
+.drive-stick,#drive-brake{
+  position:absolute;bottom:calc(21px + env(safe-area-inset-bottom));z-index:1;
+  border-radius:50%;pointer-events:auto;touch-action:none;user-select:none;
+  -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
 }
-.drive-throttle{left:calc(14px + env(safe-area-inset-left));flex-direction:column}
-.drive-steering{right:calc(14px + env(safe-area-inset-right))}
-.drive button{
-  display:grid;place-items:center;flex:none;width:clamp(48px,13vw,60px);aspect-ratio:1;min-height:0;
-  padding:0;border-radius:50%;border:1px solid #f0df9f78;color:#f7f3de;background:#182319e8;
-  box-shadow:0 4px 14px #070c0866,inset 0 0 0 3px #f7f3de0a;
-  touch-action:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;
+.drive-stick{
+  left:calc(20px + env(safe-area-inset-left));width:clamp(108px,24vmin,150px);aspect-ratio:1;
+  border:1px solid #f8edbf94;background:#16251d4a;box-shadow:0 4px 16px #070c0866;
+  cursor:grab;--stick-x:0px;--stick-y:0px;
 }
-.drive button.is-held{color:#1d261d;background:var(--amber);border-color:#fce5a7}
-.drive svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.drive-stick::before{content:"";position:absolute;inset:13%;border:1px dashed #f8edbf4a;border-radius:inherit;pointer-events:none}
+.stick-mark{position:absolute;width:7px;height:7px;border:solid #fff3cb99;border-width:1px 0 0 1px;pointer-events:none}
+.stick-mark-up{top:7%;left:50%;transform:translate(-50%,0) rotate(45deg)}
+.stick-mark-right{top:50%;right:7%;transform:translate(0,-50%) rotate(135deg)}
+.stick-mark-down{bottom:7%;left:50%;transform:translate(-50%,0) rotate(225deg)}
+.stick-mark-left{top:50%;left:7%;transform:translate(0,-50%) rotate(315deg)}
+.stick-knob{
+  position:absolute;top:50%;left:50%;width:46%;aspect-ratio:1;border-radius:50%;pointer-events:none;
+  transform:translate(calc(-50% + var(--stick-x)),calc(-50% + var(--stick-y)));
+  border:1px solid #fff2c5;background:radial-gradient(circle at 38% 27%,#fae5a8,#d2a950);
+  box-shadow:0 5px 12px #10150cab,inset 0 0 0 4px #fff4cf39;transition:transform .14s ease-out;
+}
+.drive-stick.is-held{cursor:grabbing;border-color:#f2cf81}
+.drive-stick.is-held .stick-knob{transition:none}
+#drive-brake{
+  right:calc(20px + env(safe-area-inset-right));width:clamp(49px,12vmin,62px);aspect-ratio:1;min-height:0;
+  padding:0;border:1px solid #f8edbf94;background:#17231cc9;font-size:12px;font-weight:800;
+  box-shadow:0 4px 14px #070c0870;
+}
+#drive-brake.is-held{color:#22281c;background:var(--amber);border-color:#fff2c5}
 @media(any-pointer:coarse),(hover:none){
   .drive{display:block}
   .hud-corner{width:min(clamp(110px,32vw,164px),45svh);gap:5px;padding:6px;border-radius:12px}

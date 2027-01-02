@@ -440,7 +440,7 @@ function slowLane(id,main,northbound,northEnd,southEnd,gap=-.22,rounded=false) {
     return roadPose(main,s,-offset*taper);
   });
   return {id,points,length:measure(points),width,oneWay:true,frontage:true,slowLane:true,
-    smoothHeading:rounded,deck:'concrete',district:'town'};
+    smoothHeading:rounded,worldPaving:true,deck:'asphalt',district:'town'};
 }
 
 const formerRoselaSlow=slowLane('rosela-slow',perumnasOut,true,transitionNorth,-330);

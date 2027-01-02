@@ -211,10 +211,26 @@ function landscapeMaterial(foliage) {
     map.repeat.set(272, 256);
     map.anisotropy = 4;
   }
-  return new T.MeshStandardMaterial({
+  const surface = new T.MeshStandardMaterial({
     map, roughness: .92, alphaTest: foliage ? .52 : 0,
     side: foliage ? T.DoubleSide : T.FrontSide,
   });
+  if (!foliage) {
+    surface.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec2 groundPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        groundPoint=(modelMatrix * vec4(position, 1.)).xz;
+      `);
+      shader.fragmentShader='varying vec2 groundPoint;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        float field=sin(dot(groundPoint,vec2(.093,.138))+.62*sin(groundPoint.x*.27));
+        float flecks=sin(groundPoint.x*.91+sin(groundPoint.y*.7))*sin(groundPoint.y*.78);
+        float groundBlend=smoothstep(-.70,.80,field*.73+flecks*.27);
+        diffuseColor.rgb*=mix(vec3(.77,.86,.75),vec3(1.13,1.11,.86),groundBlend);
+      `);
+    };
+  }
+  return surface;
 }
 
 function beam(parent, color, start, end, size) {
@@ -341,19 +357,35 @@ function perumnasApronGeometry() {
   const island=new T.Path();
   island.absellipse(0,0,rx,rz,0,Math.PI*2,true);
   shape.holes.push(island);
-  const geometry=new T.ShapeGeometry(shape,32);
-  const uv=geometry.getAttribute('uv');
-  for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/4,uv.getY(i)/4);
-  geometry.translate(center.x,-center.z,0);
-  return geometry;
+  return worldPavingUvs(new T.ShapeGeometry(shape,32).translate(center.x,-center.z,0));
 }
 
 function perumnasJunctionGeometry(outline) {
   const shape=new T.Shape(outline.map(([x,z])=>new T.Vector2(x,-z)));
-  const geometry=new T.ShapeGeometry(shape);
+  return worldPavingUvs(new T.ShapeGeometry(shape));
+}
+
+function worldPavingUvs(geometry) {
+  const position=geometry.getAttribute('position');
   const uv=geometry.getAttribute('uv');
-  for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/4,uv.getY(i)/4);
+  for (let i=0;i<uv.count;i++) uv.setXY(i,position.getX(i)/4,position.getY(i)/4);
   return geometry;
+}
+
+function addPavingCap(parent,geometry,road,station,surface,lift) {
+  const end=roadPose(road,station);
+  const radius=roadWidth(road,station)/2;
+  const cap=new T.Mesh(geometry,surface);
+  cap.rotation.x=-Math.PI/2;
+  cap.position.y=end.y+lift;
+  if (road.worldPaving) {
+    cap.geometry=worldPavingUvs(geometry.clone().scale(radius,radius,1).translate(end.x,-end.z,0));
+  } else {
+    cap.scale.setScalar(radius);
+    cap.position.x=end.x;
+    cap.position.z=end.z;
+  }
+  parent.add(cap);
 }
 
 function roadsideFrame(parent, p) {
@@ -1296,8 +1328,6 @@ export function createScene() {
   const asphalt = asphaltMaterial();
   const concrete = stoneAndConcrete('concrete');
   const pavement = stoneAndConcrete('pavement');
-  const perumnasDeck = pavement.clone();
-  perumnasDeck.color.set(0xa3a7aa);
   const masonry = stoneAndConcrete('stone');
   const wind = { time:{ value:0 }, strength:{ value:.75 }, sunlight:{ value:0 } };
   const terrain = new T.Mesh(new T.PlaneGeometry(5150,5100),landscapeMaterial(false));
@@ -1305,7 +1335,7 @@ export function createScene() {
   terrain.position.set(280,-.17,470);
   structure.add(terrain);
   const apronGeometry=perumnasApronGeometry();
-  const apron=new T.Mesh(apronGeometry,perumnasDeck);
+  const apron=new T.Mesh(apronGeometry,asphalt);
   apron.rotation.x=-Math.PI/2;
   apron.position.y=-.024;
   structure.add(apron);
@@ -1351,36 +1381,16 @@ export function createScene() {
     const ruralAvenue=road.id==='loop-24' || road.id==='loop-25';
     const shellMerge=road.id==='shell-slow'?
       projectOnRoad(road,roadById['lebak-slow-turn'].points[0]).s-4:null;
-    const surface = perumnas?perumnasDeck:road.deck==='concrete'?pavement:asphalt;
+    const surface = road.deck==='concrete'?pavement:asphalt;
     const width=s=>roadWidth(road,s);
     if (road.access) {
       ribbon(structure,road,0,road.length,road.width,surface,0,-.004);
-      const end=roadPose(road,road.length);
-      const cap=new T.Mesh(junctionDeck,surface);
-      cap.rotation.x=-Math.PI/2;
-      cap.scale.setScalar(road.width/2);
-      cap.position.set(end.x,end.y-.01,end.z);
-      structure.add(cap);
+      addPavingCap(structure,junctionDeck,road,road.length,surface,-.01);
       continue;
     }
-    for (const s of [0,road.length]) {
-      const p = roadPose(road,s);
-      const apron = new T.Mesh(junctionDeck,surface);
-      apron.rotation.x = -Math.PI/2;
-      apron.scale.setScalar(roadWidth(road,s)/2);
-      apron.position.set(p.x,p.y-.006,p.z);
-      structure.add(apron);
-    }
+    for (const s of [0,road.length]) addPavingCap(structure,junctionDeck,road,s,surface,-.006);
     const boulevard=perumnas?boulevardStations(road):null;
-    if (boulevard) {
-      const [start,end]=boulevard;
-      if(start>.01) ribbon(structure,road,0,start,width,road.id==='loop-26'?asphalt:surface);
-      ribbon(structure,road,start,end,width,asphalt);
-      ribbon(structure,road,end,road.length,width,road.id==='loop-1'?asphalt:surface);
-    } else if(shellMerge!==null) {
-      ribbon(structure,road,0,shellMerge,width,surface,0,-.012);
-      ribbon(structure,road,shellMerge,road.length,width,asphalt,0,-.011);
-    } else ribbon(structure,road,0,road.length,width,surface,0,road.frontage?-.011:0);
+    ribbon(structure,road,0,road.length,width,surface,0,road.frontage?-.011:0);
     if (perumnas) {
       for (let s=road.id==='loop-26'?boulevard[0]+6:10;s<road.length-7;s+=10.4) {
         ribbon(structure,road,s,s+3.8,.115,0xc4c1b2,0,.025);
@@ -1539,9 +1549,14 @@ export function createScene() {
     const road=roadById[ids[0]];
     const surface=ids.length>1?mergeGeometries([apronGeometry,junctionSurfaces[0],...ids.map(id=>{
       const lane=roadById[id];
-      return stripGeometry(lane,...boulevardStations(lane),lane.width-.27,0,0,true);
+      return stripGeometry(lane,0,lane.length,s=>roadWidth(lane,s)-.27,0,0,true);
     })]):stripGeometry(road,5,road.length-5,road.width-.35,0,0,true);
     const mesh=wetReflection(surface,512,288);
+    if (ids.length>1) {
+      // The roundabout apron and its approach share pavement. Blend their reflection once.
+      mesh.material.depthWrite=true;
+      mesh.material.depthFunc=T.LessDepth;
+    }
     mesh.rotation.x=-Math.PI/2;
     mesh.position.y=.022;
     mesh.layers.set(2);
@@ -1560,12 +1575,11 @@ export function createScene() {
       light.intensity=43*lamp;
     });
     asphalt.roughness=.93-wet*.66;
-    perumnasDeck.roughness=.93-wet*.50;
     const surface=drivableSurface(focus,5);
     for (const {ids,mesh} of reflections) {
       const inApproach=ids.length>1 && atPerumnasJunction(focus,56);
       mesh.visible=wet>.05 && (inApproach || ids.includes(surface?.road.id));
-      mesh.material.uniforms.wetness.value=ids.includes('loop-26')?wet*.72:wet;
+      mesh.material.uniforms.wetness.value=ids.includes('loop-26')?wet*.58:wet;
     }
     atmosphere.update(dt,camera,focus);
     wind.time.value+=dt;
@@ -1624,10 +1638,47 @@ export function barrierMesh() {
   }
   for (const side of [-1,1]) {
     const panel = new T.Mesh(barrierPanel, stripeMaterial);
-    panel.scale.z = side;
+    if (side < 0) panel.rotation.y = Math.PI;
     group.add(panel);
   }
   return group;
+}
+
+export function createBarrierLayer(scene) {
+  const parts = barrierMesh().children;
+  for (const part of parts) part.updateMatrix();
+  const pose = new T.Object3D();
+  const matrix = new T.Matrix4();
+  let batches = [];
+  let capacity = 0;
+  return { update(barriers, moving) {
+    if (barriers.length > capacity) {
+      for (const batch of batches) {
+        scene.remove(batch);
+        batch.dispose();
+      }
+      capacity = Math.max(64, capacity * 2, barriers.length);
+      batches = parts.map(part => new T.InstancedMesh(part.geometry, part.material, capacity));
+      scene.add(...batches);
+    }
+    let count = 0;
+    for (const item of barriers) {
+      if (item === moving) continue;
+      pose.position.set(item.x, (item.y ?? 0) + .025, item.z);
+      pose.rotation.y = -(item.yaw ?? 0);
+      pose.updateMatrix();
+      batches.forEach((batch, i) => {
+        batch.setMatrixAt(count, matrix.multiplyMatrices(pose.matrix, parts[i].matrix));
+      });
+      count++;
+    }
+    for (const batch of batches) {
+      batch.count = count;
+      batch.visible = count > 0;
+      batch.instanceMatrix.needsUpdate = true;
+      if (count) batch.computeBoundingSphere();
+    }
+  }};
 }
 
 const barrierPanel = new T.BufferGeometry();

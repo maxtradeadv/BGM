@@ -15,9 +15,9 @@ export const mission = {
 };
 
 export const fleet = {
-  pickup: { name: 'Pickup Kun', capacity: 16, speed: 17, halfLength: 2.1, channel: 1.05, dropWidth: 2.15,
+  pickup: { name: 'Pickup Kun', speed: 17, halfLength: 2.1, channel: 1.05, dropWidth: 2.15,
     body:{front:2.24,rear:2.24,width:2.05} },
-  truck: { name: 'Truk Kun', capacity: 36, speed: 13, halfLength: 3.1, channel: 1.35, dropWidth: 2.25,
+  truck: { name: 'Truk Kun', speed: 13, halfLength: 3.1, channel: 1.35, dropWidth: 2.25,
     body:{front:3.23,rear:3.23,width:2.57} },
 };
 

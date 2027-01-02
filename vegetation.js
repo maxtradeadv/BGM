@@ -1,37 +1,43 @@
 import * as T from 'three';
-import { arterialPlanting, arterialRange, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasNorth, perumnasRoundabout, roadPose, roadWidth, rollingFootways } from './corridor.js';
+import { atPerumnasBoulevard, atPerumnasRoundabout, boulevardSection, drivableSurface, inArterialReserve, inBdamiWorks, network, novotelRoundabout, novotelTerraces, perumnasBoulevard, perumnasNorth, perumnasRoundabout, plantedDividers, roadPose, roadWidth, rollingFootways } from './corridor.js';
 
-const colors = [0x5b7b35, 0x688b39, 0x7d983f, 0x899e43, 0x98aa50, 0xa6b157]
+const colors = [0x567636, 0x628841, 0x738e40, 0x829d4b, 0x93a656, 0xa4aa59]
   .map(color=>new T.Color(color));
 
-function grassGeometry(blades, random, folds) {
+function grassGeometry(blades, random, folds, rice=false) {
   const vertices=[], indices=[], tints=[], tips=[];
+  const rows=folds?[0,.24,.52,.79]:[0,.48];
+  const stride=folds?3:2;
   for (let blade=0;blade<blades;blade++) {
-    const rootX=(random()-.5)*.66, rootZ=(random()-.5)*.72;
-    const angle=random()*Math.PI*2;
-    const h=.15+random()*.33;
-    const width=.011+random()*.021, bend=.04+random()*.16;
+    const angle=blade*2.40+random()*.90;
+    const distance=Math.sqrt(random())*(rice?.30:.34);
+    const rootX=Math.cos(angle)*distance, rootZ=Math.sin(angle)*distance;
+    const plume=folds && blade===0;
+    const h=rice?.18+random()*.31:plume?.70:.20+random()*.39;
+    const width=rice?.012+random()*.016:plume?.019:.025+random()*.029;
+    const bend=(rice?.06:.09)+random()*(rice?.13:.21);
     const dx=Math.cos(angle), dz=Math.sin(angle);
-    const light=.76+random()*.24;
-    const stride=folds?3:2;
-    const rows=folds?[0,.28,.57,.82]:[0,.54];
+    const light=.70+random()*.29;
     const first=vertices.length/3;
     for (const t of rows) {
-      const centerX=rootX+dx*bend*t*t, centerZ=rootZ+dz*bend*t*t;
-      const w=width*(1-.84*t)*(.86+.18*Math.sin(t*Math.PI));
-      const lift=h*(t-.10*t*t*t);
+      const arch=bend*t*t;
+      const centerX=rootX+dx*arch, centerZ=rootZ+dz*arch;
+      const w=width*(plume?(t>.5?1.13:.35):(1-.76*t)*(.84+.35*Math.sin(t*Math.PI)));
+      const lift=h*(t-.12*t*t*t);
       for (let ridge=0;ridge<stride;ridge++) {
         const edge=folds?ridge-1:ridge*2-1;
-        const fold=folds && edge===0 ? w*.23 : 0;
-        vertices.push(centerX-dz*w*edge+dx*fold,lift,centerZ+dx*w*edge+dz*fold);
-        const tone=light*(.36+t*.66+(edge===0?.06:0));
-        tints.push(tone*(.82+t*.37),tone*(1.03+t*.06),tone*(.78-t*.14));
+        const fold=edge===0?w*.46:0;
+        const twist=t*t*edge*w*.36;
+        vertices.push(centerX-dz*w*edge+dx*(fold+twist),lift,centerZ+dx*w*edge+dz*(fold+twist));
+        const tone=light*(.47+t*.67+(edge===0?.13:0));
+        const gold=plume?t*t:0;
+        tints.push(tone*(.79+t*.38+gold*.46),tone*(.96+t*.21+gold*.14),tone*(.76+gold*.79));
         tips.push(t);
       }
     }
     const last=vertices.length/3;
-    vertices.push(rootX+dx*bend,h*.90,rootZ+dz*bend);
-    tints.push(1.13*light,1.05*light,.62*light);
+    vertices.push(rootX+dx*bend,h*.88,rootZ+dz*bend);
+    tints.push((plume?1.68:1.20)*light,(plume?1.27:1.16)*light,(plume?1.40:.79)*light);
     tips.push(1);
     for (let row=0;row<rows.length-1;row++) {
       for (let side=0;side<stride-1;side++) {
@@ -68,19 +74,21 @@ function grassMaterial(wind) {
       vec2 breeze=normalize(vec2(.90,.39));
       vec2 side=vec2(-breeze.y,breeze.x);
       float travel=dot(root,breeze);
-      float front=sin(travel*.29 - breezeTime*2.1 + sin(dot(root,side)*.16)*.9);
-      float fold=sin(travel*.74 - breezeTime*3.5 + dot(position.xz,vec2(7.,3.)));
-      vec2 push=breeze*(.24 + .26*front + .12*fold) + side*(.09*fold);
+      float front=sin(travel*.25 - breezeTime*1.85 + sin(dot(root,side)*.15)*1.15);
+      float gust=smoothstep(-.72,.91,front);
+      float flutter=sin(travel*.78 - breezeTime*3.6 + dot(position.xz,vec2(8.,5.)));
+      vec2 push=breeze*(.05 + .36*gust + .07*flutter) + side*(.10*front + .035*flutter);
       vec2 local=vec2(dot(push,normalize(instanceMatrix[0].xz)),dot(push,normalize(instanceMatrix[2].xz)));
-      transformed.xz+=local*pow(bladeTip,2.1)*breezeStrength;
-      transformed.y-=length(push)*pow(bladeTip,2.6)*breezeStrength*.19;
+      float flex=bladeTip*bladeTip*breezeStrength;
+      transformed.xz+=local*flex;
+      transformed.y-=length(push)*flex*bladeTip*.22;
     `);
     shader.fragmentShader=`uniform float breezeLight; varying float leafTip;\n`+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
       #include <emissivemap_fragment>
       float edge=pow(1.-abs(normal.z),2.);
-      totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.09,1.,.56)*
-        breezeLight*smoothstep(.24,1.,leafTip)*(.075+.23*edge);
+      totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.12,1.,.69)*
+        breezeLight*smoothstep(.17,1.,leafTip)*(.10+.26*edge);
     `);
   };
   return material;
@@ -89,25 +97,27 @@ function grassMaterial(wind) {
 function vergeSeeds(random, tunnelBank) {
   const result=[];
   for (const road of network) {
-    if (road.closed || road.district==='town' || road.district==='industrial') continue;
-    for (let s=7;s<road.length-7;s+=.48) {
-      const heightFactor=.84+.16*Math.sin(s*.08);
+    const builtUp=road.district==='town' || road.district==='industrial';
+    if (road.closed || road.access || road.frontage || builtUp && !road.annotated) continue;
+    for (let s=7;s<road.length-7;s+=builtUp?.84:.56) {
+      const heightFactor=.79+.21*Math.sin(s*.11);
       for (const side of [-1,1]) {
         if (road.arterial && side>0) continue;
         if (road.oneWay && !road.annotated && Math.floor(s)%2) continue;
-        for (let band=0;band<3;band++) {
-          if (band>0 && random()<(band===1?.30:.57)) continue;
+        for (let band=0;band<(builtUp?2:4);band++) {
+          if (band>0 && random()<(band===1?.21:band===2?.39:.66)) continue;
           const nearEdge=roadWidth(road,s)/2;
-          const distance=nearEdge+.49+band*1.92+random()*1.82;
+          const distance=nearEdge+(builtUp?2.30:.78)+band*1.48+random()*1.57;
           const along=s+random()*.58;
           const p=roadPose(road,along,side*distance);
           const onFootway=rollingFootways.some(walk=>walk.road===road.id && walk.side===side &&
             along>=walk.start-.55 && along<=walk.end+.55 && distance<nearEdge+4.35);
-          if (onFootway || inArterialReserve(p,.15) || inBdamiWorks(p,.32) || drivableSurface({...p,y:undefined},.32)) continue;
+          if (onFootway || atPerumnasBoulevard(p,.76) || atPerumnasRoundabout(p,39) ||
+              inArterialReserve(p,.15) || inBdamiWorks(p,.32) || drivableSurface({...p,y:undefined},.59)) continue;
           const bank=tunnelBank(road,along,distance);
           result.push({...p,y:bank??-.155,
-            height:(.64+random()*.62)*heightFactor*(band===0?1.14:1),
-            spread:.79+random()*.49,tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
+            height:(.57+random()*.65)*heightFactor*(builtUp?.69:1),
+            spread:.85+random()*.43,tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
         }
       }
     }
@@ -137,27 +147,31 @@ function boulevardSeeds(random) {
     const p=boulevardSection(x);
     const margin=.62;
     for(let z=p.parkNorth+margin;z<p.parkSouth-margin;z+=.65) {
-      if (random()<.47) continue;
+      if (random()<.32) continue;
       if (x<west+18 && z>p.parkSouth-4.4 && x>west+7) continue;
-      seeds.push({x:x+random()*.39,y:.157,z:z+random()*.27,
-        height:.43+random()*.48,spread:.69+random()*.31,
+      seeds.push({x:x+random()*.39,y:.17,z:T.MathUtils.clamp(z+random()*.27,p.parkNorth+margin,p.parkSouth-margin),
+        height:.41+random()*.47,spread:.69+random()*.31,
         tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
     }
   }
   return seeds;
 }
 
-function arterialSeeds(random) {
+function dividerSeeds(random) {
   const seeds=[];
-  for(let z=arterialRange.start+23;z<arterialRange.end-16;z+=1.27){
-    for(const strip of arterialPlanting(z)){
-      if(!strip) continue;
-      const {west,east,y}=strip;
-      for(let x=west+.42;x<east-.42;x+=.57){
-        if(random()<.24) continue;
-        const height=.36+random()*.53;
-        seeds.push({x:x+random()*.20,y:y+.14,z:z+random()*.83,height,
-          spread:.64+random()*.22,tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
+  for(const {sections} of plantedDividers){
+    for(let i=1;i<sections.length;i++){
+      const a=sections[i-1],b=sections[i];
+      for(let z=a.z+.34;z<b.z;z+=.68){
+        const t=(z-a.z)/(b.z-a.z);
+        const west=T.MathUtils.lerp(a.west,b.west,t),east=T.MathUtils.lerp(a.east,b.east,t);
+        const width=east-west;
+        if(width<.36) continue;
+        for(let x=west+Math.min(.36,width*.50);x<=east-Math.min(.32,width*.48);x+=.59){
+          const height=width<.75?.22+random()*.21:.40+random()*.37;
+          seeds.push({x,y:T.MathUtils.lerp(a.y,b.y,t)+.101,z,height,
+            spread:Math.min(width*.53,.72),tint:Math.floor(random()*colors.length),yaw:random()*Math.PI*2});
+        }
       }
     }
   }
@@ -180,11 +194,11 @@ function novotelSeeds(random) {
 }
 
 export function plantVerges(group,random,wind,tunnelBank) {
-  const close=grassGeometry(13,random,true);
+  const close=grassGeometry(14,random,true);
   const far=grassGeometry(5,random,false);
   const material=grassMaterial(wind);
   const cells=new Map();
-  for (const p of [...vergeSeeds(random,tunnelBank),...roundaboutSeeds(random),...boulevardSeeds(random),...arterialSeeds(random),...novotelSeeds(random)]) {
+  for (const p of [...vergeSeeds(random,tunnelBank),...roundaboutSeeds(random),...boulevardSeeds(random),...dividerSeeds(random),...novotelSeeds(random)]) {
     const x=Math.floor(p.x/42),z=Math.floor(p.z/42);
     const key=`${x}:${z}`;
     if (!cells.has(key)) cells.set(key,{x:x*42+21,z:z*42+21,seeds:[]});
@@ -215,10 +229,10 @@ export function plantVerges(group,random,wind,tunnelBank) {
     plots.push({x,z,models,level:-1});
   }
   return camera=>{
-    const maxDistance=camera.position.y>18?164:187;
+    const maxDistance=camera.position.y>18?150:177;
     for (const plot of plots) {
       const distance=Math.hypot(plot.x-camera.position.x,plot.z-camera.position.z);
-      const level=distance<68?0:distance<maxDistance?1:-1;
+      const level=distance<(plot.level===0?66:57)?0:distance<maxDistance?1:-1;
       if (level===plot.level) continue;
       plot.level=level;
       plot.models.forEach((mesh,i)=>{mesh.visible=i===level;});
@@ -227,7 +241,7 @@ export function plantVerges(group,random,wind,tunnelBank) {
 }
 
 export function plantRice(group,random,wind) {
-  const geometry=grassGeometry(6,random,false);
+  const geometry=grassGeometry(6,random,false,true);
   const material=grassMaterial(wind);
   const dummy=new T.Object3D();
   const colors=[0x778c36,0x6a8a39,0x809941,0x93a446,0x8f9a49].map(color=>new T.Color(color));
